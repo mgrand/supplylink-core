@@ -1,8 +1,8 @@
 # supply-link-core
-This repository contains the core functionality library for supplylink nodes.
+This repository contains the core functionality library for supply-link nodes.
 
 ## Overview of Supply-Link
-Supplylink is software under construction. It is intended to support a decentralized
+Supply-link is software under construction. It is intended to support a decentralized
 supply chain for small businesses. Each business that participates in supply-link will
 be a node in a network of many merchants, manufacturer, logistics suppliers and others. 
 
@@ -28,4 +28,8 @@ services such as
 The core library will be used by supply-link business nodes, server nodes and any 
 additional kinds of nodes that may exist in the future to supply common functionality. The
 features of the core library will include:
-* 
+* Storing JSON or BSON documents in a distributed hash map.
+* Managing schemas for JSON and BSON documents securely.
+* Registering Businesses and other principals.
+* Advertising the public signature verification keys for principals.
+* Managing trust scores for principals and products.
