@@ -29,6 +29,7 @@ The core library will be used by supply-link business nodes, server nodes and an
 additional kinds of nodes that may exist in the future to supply common functionality. The
 features of the core library will include:
 * Storing JSON or BSON documents in a distributed hash map.
+* Manage reputation ratings for nodes that participate in the distributed hash map.
 * Managing schemas for JSON and BSON documents securely.
 * Registering Businesses and other principals.
 * Advertising the public signature verification keys for principals.
