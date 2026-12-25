@@ -8,3 +8,4 @@ repository = "https://github.com/mgrand/supplylink-core"
 readme = "README.md"
 
 [dependencies]
+aws-lc-rs = { version = "1.20.0", features = ["prebuilt-nasm"] }

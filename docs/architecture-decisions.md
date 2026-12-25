@@ -254,7 +254,7 @@ behind it, so large signatures do not compound.
 ## 13. Rules for hashing and signing documents
 
 * **Date:** 2026-12-25
-* **Status:** Accepted
+* **Status:** Accepted, except that decision 16 replaces SHA-256 with SHA-384
 
 ### Decision
 * SHA-256 is the first supported hash algorithm. The name of the hash algorithm is
@@ -274,6 +274,58 @@ Including the signature means that the hash identifies one specific signed docum
 * Signing the same content twice can produce different hashes, so software must not
   assume that different hashes mean different content.
 
+## 14. The aws-lc-rs library implements cryptography
+
+* **Date:** 2026-12-25
+* **Status:** Accepted
+
+### Decision
+The `aws-lc-rs` crate provides ML-DSA-65. It is used only through supply-link's own
+module, so that it can be replaced.
+
+### Reason
+Its ML-DSA support is part of its stable API, and it is very widely used.
+
+### Consequences
+* Building requires a C compiler. The `prebuilt-nasm` feature is enabled so that
+  Windows builds do not need the NASM assembler to be installed.
+* Android and iOS builds have not been confirmed yet.
+
+## 15. New signature algorithms must not require a complete software upgrade
+
+* **Date:** 2026-12-25
+* **Status:** Accepted as a requirement; the design is not decided
+
+### Decision
+Supply-link will eventually need a way to roll out support for new signature
+algorithms without requiring every node to get a complete software upgrade.
+
+### Consequences
+* Code that uses signatures must not assume a fixed set of algorithms, key sizes or
+  signature sizes.
+* Until this is available, adding an algorithm requires a software upgrade.
+
+## 16. SHA-384 is the first supported algorithm for document hashes
+
+* **Date:** 2026-12-25
+* **Status:** Accepted
+* **Supersedes:** The choice of SHA-256 in decision 13
+
+### Decision
+SHA-384 is the first supported hash algorithm for document hashes. The other rules in
+decision 13 are unchanged. This decision does not apply to Merkle trees.
+
+### Reason
+SHA-384 is widely supported and well studied. Its collision resistance is not weaker
+than the security level of ML-DSA-65, as that of SHA-256 nominally is. Hashes will be
+hard to replace later because every reference between documents contains one.
+
+### Consequences
+* A document hash is 48 bytes, or 96 characters when written as hexadecimal.
+* Fewer devices have hardware support for SHA-384 than for SHA-256, and it is slower
+  on 32-bit devices.
+* Distributed hash map software that assumes 32-byte keys may need to be adapted.
+
 ## Open Questions
 These have not been decided. Each will become a numbered entry when it is.
 
@@ -286,5 +338,13 @@ These have not been decided. Each will become a numbered entry when it is.
 * Which email address syntax is accepted, and how are IDs compared (letter case,
   international characters)?
 * How is a key replacement authorized when the old key has been lost?
-* Which library implements ML-DSA-65?
 * How does a node find newer documents that refer to a document it already has?
+* How is support for a new signature algorithm delivered to nodes without a complete
+  software upgrade, and how is the new code trusted (decision 15)?
+
+## Future Decision Gates
+These decisions are deliberately postponed until the stated point is reached.
+
+* **When Merkle trees are first used (decision 8):** choose the hash algorithm for
+  Merkle trees. It may be stronger than the one used for document hashes
+  (decision 16).
