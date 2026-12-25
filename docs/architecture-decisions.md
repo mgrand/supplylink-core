@@ -326,6 +326,55 @@ hard to replace later because every reference between documents contains one.
   on 32-bit devices.
 * Distributed hash map software that assumes 32-byte keys may need to be adapted.
 
+## 17. Document format
+
+* **Date:** 2026-12-25
+* **Status:** Accepted
+
+### Decision
+A document consists of these parts, in this order:
+
+1. An envelope, which is a JSON object containing metadata.
+2. A `.` character.
+3. The data, which is JSON or BSON.
+4. A `.` character.
+5. The signature algorithm name and the signature.
+
+The signature covers everything in the document that comes before the signature
+itself, including the envelope and the algorithm name.
+
+In format version 1.0, these envelope fields are required, and all are strings:
+
+| Field | Value |
+|---|---|
+| `type` | `supply-link` |
+| `version` | `1.0` |
+| `timestamp` | An ISO 8601 timestamp, with at least second precision and a required timezone. Subsecond precision is allowed. |
+| `signer` | The ID of the principal that signed the document |
+| `key` | The hash of the public key that verifies the signature |
+| `data_format` | `JSON` or `BSON` |
+
+The algorithm name is followed by a `:` and the signature in unpadded base64url:
+
+    <envelope>.<data>.ml-dsa-65:<signature>
+
+Timestamps use the form `YYYY-MM-DDThh:mm:ss`, an optional `.` and digits, and then
+`Z` or an offset such as `-05:00`. Other ISO 8601 forms are not accepted.
+
+### Reason
+The envelope makes a document self-descriptive, so a signature needs no separate label
+to show that it was made for supply-link.
+
+### Consequences
+* The signer, key and timestamp are claims made by whoever signed the document. A valid
+  signature does not prove that the key belongs to the signer or that the time is
+  correct.
+* The data may contain `.` characters. The envelope ends where its JSON object ends,
+  and the data ends at the last `.` in the document, because neither an algorithm name
+  nor base64url can contain a `.`.
+* Base64url makes an ML-DSA-65 signature 4,412 characters rather than 3,309 bytes, but
+  a document whose data is JSON is entirely text.
+
 ## Open Questions
 These have not been decided. Each will become a numbered entry when it is.
 
@@ -334,6 +383,9 @@ These have not been decided. Each will become a numbered entry when it is.
 * Who checks evidence, how is the result recorded, and does it expire?
 * What may an administrator do, and what control does an organization keep over its
   suborganizations?
+* How does a node find a public key from its hash, and confirm which principal it
+  belongs to?
+* How are private keys stored?
 * Which other account names are reserved?
 * Which email address syntax is accepted, and how are IDs compared (letter case,
   international characters)?
