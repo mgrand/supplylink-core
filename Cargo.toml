@@ -1,0 +1,10 @@
+[package]
+name = "supply-link-core"
+version = "0.1.0"
+edition = "2024"
+description = "Core functionality library for supply-link nodes"
+license = "Apache-2.0"
+repository = "https://github.com/mgrand/supplylink-core"
+readme = "README.md"
+
+[dependencies]
