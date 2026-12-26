@@ -16,7 +16,7 @@
 //! | `signer` | The ID of the principal that says it signed the document |
 //! | `key` | The hash of the public key that verifies the signature |
 //! | `record_type` | The name of the record type; see [`RecordType`] |
-//! | `schema` | The hash of the document that contains the schema for the data |
+//! | `schema` | The hash of the validated schema for the data; see [`crate::schema`] |
 //! | `data_format` | `JSON` or `BSON` |
 //!
 //! The document that is the schema for schemas has the `schema` value `root` instead of a

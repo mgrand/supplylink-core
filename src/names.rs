@@ -4,6 +4,10 @@ use std::collections::HashSet;
 
 use crate::{Error, OrganizationName};
 
+/// The list from <https://publicsuffix.org>. It is embedded until it can be part of the
+/// network's shared configuration; see the to-do list in `docs/architecture-decisions.md`.
+const BUILT_IN: &str = include_str!("../data/public_suffix_list.dat");
+
 /// The DNS suffixes under which the public can register names, such as `com` and `co.uk`.
 #[derive(Debug, Clone, Default)]
 pub struct PublicSuffixes {
@@ -11,6 +15,11 @@ pub struct PublicSuffixes {
 }
 
 impl PublicSuffixes {
+    /// The list that is embedded in the library.
+    pub fn built_in() -> Self {
+        Self::parse(BUILT_IN)
+    }
+
     /// Reads a list in the format used by <https://publicsuffix.org>.
     pub fn parse(text: &str) -> Self {
         let rules = text
@@ -87,6 +96,24 @@ mod tests {
             assert_eq!(parent(name), Ok(Some(expected.to_owned())), "{name}");
         }
         for name in ["com", "uk", "co.uk", "b.ck"] {
+            assert_eq!(parent(name), Err(Error::NameNotAllowed), "{name}");
+        }
+    }
+
+    #[test]
+    fn embedded_list_is_used() {
+        let suffixes = PublicSuffixes::built_in();
+        let parent = |name: &str| suffixes.parent(&name.parse().unwrap());
+        for name in [
+            "example.com",
+            "example.co.uk",
+            "janesbakery",
+            "notary",
+            "supply-link",
+        ] {
+            assert_eq!(parent(name), Ok(None), "{name}");
+        }
+        for name in ["com", "co.uk", "github.io"] {
             assert_eq!(parent(name), Err(Error::NameNotAllowed), "{name}");
         }
     }

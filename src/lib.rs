@@ -13,7 +13,7 @@
 //! };
 //!
 //! # fn main() -> Result<(), supply_link_core::Error> {
-//! # let schema_hash = ContentHash::of(b"stands for a schema document");
+//! # let schema_hash = ContentHash::of(b"stands for a validated schema");
 //! let key = SigningKey::generate(SignatureAlgorithm::MlDsa65)?;
 //! let metadata = Metadata {
 //!     signer: "admin@janesbakery".parse()?,
@@ -49,8 +49,10 @@ pub mod principal;
 pub mod records;
 pub mod registry;
 pub mod schema;
+mod schema_safety;
 pub mod signing;
 pub mod timestamp;
+pub mod validator;
 
 pub use algorithm::{AlgorithmStatus, HashAlgorithm, SignatureAlgorithm};
 pub use authority::{KnownRegistrations, RegistrationAuthority};
@@ -64,3 +66,4 @@ pub use registry::{KeyStatus, Outcome, RegisteredKey, Registry};
 pub use schema::{RecordType, SchemaCheck, SchemaReference, SchemaSet};
 pub use signing::{PublicKey, Signature, SigningKey};
 pub use timestamp::Timestamp;
+pub use validator::SchemaValidator;

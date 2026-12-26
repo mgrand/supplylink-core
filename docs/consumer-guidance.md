@@ -40,6 +40,17 @@ The timestamp in a document is chosen by its signer. Only a notary's receipt giv
 independent evidence of when a document existed. Consumers should not present a
 document's own timestamp as proven.
 
+## Labels Can Be Copied
+A label on goods that contains the hash of a genuine document can be copied onto
+counterfeit goods. The copied label leads to a genuine document, so every check of the
+document succeeds. The core library cannot detect this.
+
+Each participant in a supply chain is expected to check the goods while they have physical
+possession of them. Consumers should support this by showing what the documents say about
+the goods, so that a person can compare it with what is in front of them. They can also
+help by giving each item its own document, by recording when an item is sold, and by
+warning when the same label appears in unexpected places or after the item was sold.
+
 ## IDs Are Not Email Addresses
 IDs look like email addresses, but mail cannot be expected to reach them. Consumers should
 not turn them into email links.

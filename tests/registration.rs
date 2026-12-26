@@ -1,185 +1,20 @@
 //! Tests of registration, key changes and notaries that use only the public interface.
 
+mod common;
+
 use std::sync::Arc;
 
+use common::*;
 use supply_link_core::records::{
-    AccountRegistration, Confirmation, Invalidation, InvalidationReason, KeyChange, KeyRecord,
-    OrganizationRegistration, Receipt, Record, RecoveryKeyChange, SuborganizationApproval,
-    SuborganizationWithdrawal,
+    AccountRegistration, Confirmation, InvalidationReason, KeyChange, OrganizationRegistration,
+    Receipt, Record, RecoveryKeyChange, SuborganizationWithdrawal,
 };
 use supply_link_core::{
-    ContentHash, DataFormat, Document, Error, KeyStatus, KnownRegistrations, Metadata, Notary,
-    Outcome, PrincipalId, PublicSuffixes, Registry, SchemaCheck, SchemaReference,
-    SignatureAlgorithm, SigningKey, Timestamp,
+    Document, Error, KeyStatus, KnownRegistrations, Notary, Outcome, PublicSuffixes, Registry,
+    SchemaCheck, SchemaValidator,
 };
 
 use InvalidationReason::{Compromised, Retired};
-
-fn new_key() -> SigningKey {
-    SigningKey::generate(SignatureAlgorithm::MlDsa65).unwrap()
-}
-
-fn id(text: &str) -> PrincipalId {
-    text.parse().unwrap()
-}
-
-/// A time on the day of the test.
-fn at(hour: u32) -> Timestamp {
-    format!("2026-12-25T{hour:02}:00:00Z").parse().unwrap()
-}
-
-fn record(key: &SigningKey) -> KeyRecord {
-    KeyRecord::new(&key.public_key())
-}
-
-fn key_hash(key: &SigningKey) -> ContentHash {
-    key.public_key().fingerprint()
-}
-
-/// An organization and the keys that its owner holds.
-struct Owner {
-    name: &'static str,
-    admin: SigningKey,
-    recovery: SigningKey,
-}
-
-impl Owner {
-    fn new(name: &'static str) -> Self {
-        Self {
-            name,
-            admin: new_key(),
-            recovery: new_key(),
-        }
-    }
-
-    fn admin_id(&self) -> PrincipalId {
-        id(&format!("admin@{}", self.name))
-    }
-
-    fn registration(&self, parent_approval: Option<ContentHash>) -> Document {
-        self.sign(
-            &OrganizationRegistration {
-                organization: self.name.parse().unwrap(),
-                recovery_key: record(&self.recovery),
-                admin_key: record(&self.admin),
-                parent_approval,
-            },
-            &self.recovery,
-        )
-    }
-
-    fn sign(&self, record: &impl Record, key: &SigningKey) -> Document {
-        record.sign(&self.admin_id(), &at(0), key).unwrap()
-    }
-
-    fn account(&self, account: &str, key: &SigningKey, previous: ContentHash) -> Document {
-        let record = AccountRegistration {
-            id: id(&format!("{account}@{}", self.name)),
-            key: record(key),
-            previous,
-        };
-        self.sign(&record, &self.admin)
-    }
-
-    fn approval(&self, child: &Owner, previous: ContentHash) -> Document {
-        let record = SuborganizationApproval {
-            organization: child.name.parse().unwrap(),
-            recovery_key: key_hash(&child.recovery),
-            previous,
-        };
-        self.sign(&record, &self.admin)
-    }
-}
-
-/// A network with a throwaway `notary` organization.
-struct Network {
-    notary_owner: Owner,
-    notary: Notary,
-    start: Registry,
-    chain: Vec<(Document, Document)>,
-}
-
-impl Network {
-    fn new() -> Self {
-        let notary_owner = Owner::new("notary");
-        let registration = notary_owner.registration(None);
-        let notary_key = new_key();
-        let first = notary_owner.account("first", &notary_key, registration.hash());
-        let authority: KnownRegistrations = [registration.hash()].into_iter().collect();
-        let suffixes = PublicSuffixes::parse("com\nco.uk\n");
-        let start = Registry::new(Arc::new(authority), suffixes, &registration, &first).unwrap();
-        Self {
-            notary_owner,
-            notary: Notary::new(id("first@notary"), notary_key, start.clone()),
-            start,
-            chain: Vec::new(),
-        }
-    }
-
-    fn register(&mut self, document: &Document, hour: u32) -> Result<(), Error> {
-        let receipt = self.notary.register(document, &at(hour))?;
-        self.chain.push((document.clone(), receipt));
-        Ok(())
-    }
-
-    fn record_time(&mut self, document: &Document, hour: u32) {
-        let receipt = self.notary.record_time(document, &at(hour)).unwrap();
-        self.chain.push((document.clone(), receipt));
-    }
-
-    fn registry(&self) -> &Registry {
-        self.notary.registry()
-    }
-
-    fn last(&self, owner: &Owner) -> ContentHash {
-        let name = owner.name.parse().unwrap();
-        self.registry().last_record(&name).unwrap().clone()
-    }
-
-    fn join(&mut self, name: &'static str, hour: u32) -> Owner {
-        let owner = Owner::new(name);
-        self.register(&owner.registration(None), hour).unwrap();
-        owner
-    }
-
-    fn change_keys(
-        &mut self,
-        owner: &Owner,
-        signed_with: &SigningKey,
-        hour: u32,
-        edit: impl FnOnce(&mut KeyChange),
-    ) -> Result<(), Error> {
-        let mut change = KeyChange {
-            id: owner.admin_id(),
-            add: vec![],
-            invalidate: vec![],
-            invalidate_all: None,
-            previous: self.last(owner),
-        };
-        edit(&mut change);
-        self.register(&owner.sign(&change, signed_with), hour)
-    }
-}
-
-fn invalidation(key: &SigningKey, status: InvalidationReason, since: Option<u32>) -> Invalidation {
-    Invalidation {
-        key: key_hash(key),
-        status,
-        since: since.map(at),
-    }
-}
-
-/// An ordinary document. Its schema does not matter to these tests.
-fn note(signer: &str, key: &SigningKey) -> Document {
-    let metadata = Metadata {
-        signer: id(signer),
-        timestamp: at(0),
-        record_type: "note".parse().unwrap(),
-        schema: SchemaReference::Hash(ContentHash::of(b"")),
-        data_format: DataFormat::Json,
-    };
-    Document::sign(metadata, b"{}", key).unwrap()
-}
 
 #[test]
 fn another_node_reaches_the_same_result() {
@@ -644,46 +479,119 @@ fn untrusted_notary_organization_is_rejected() {
     ));
 }
 
-#[test]
-fn schemas_must_be_signed_by_a_registered_principal() {
-    let mut network = Network::new();
-    let jane = network.join("janesbakery", 1);
-    let schema_for = |key: &SigningKey| {
-        let metadata = Metadata {
-            signer: jane.admin_id(),
-            timestamp: at(0),
-            record_type: "json_schema".parse().unwrap(),
-            schema: schema_for_schemas(),
-            data_format: DataFormat::Json,
-        };
-        let data =
-            br#"{"name":"cake","version":1,"schema":{"type":"object","required":["flavor"]}}"#;
-        Document::sign(metadata, data, key).unwrap()
-    };
-    let mut registry = network.registry().clone();
-    let forged = schema_for(&new_key());
-    assert_eq!(registry.add_schema(&forged), Err(Error::UnknownSigner));
-    let schema = schema_for(&jane.admin);
-    registry.add_schema(&schema).unwrap();
+const CAKE_SCHEMA: &str =
+    r#"{"name":"cake","version":1,"schema":{"type":"object","required":["flavor"]}}"#;
 
-    let cake = |data: &[u8]| {
-        let metadata = Metadata {
-            signer: jane.admin_id(),
-            timestamp: at(0),
-            record_type: "cake".parse().unwrap(),
-            schema: SchemaReference::Hash(schema.hash()),
-            data_format: DataFormat::Json,
-        };
-        Document::sign(metadata, data, &jane.admin).unwrap()
+#[test]
+fn schemas_must_be_validated() {
+    let mut network = Network::new();
+    let validation = network.start_validation();
+    let jane = network.join("janesbakery", 1);
+    let mut node = network.registry().clone();
+
+    let forged = schema_document("admin@janesbakery", &new_key(), CAKE_SCHEMA);
+    assert_eq!(
+        validation.publish(&forged, &mut node),
+        Err(Error::UnknownSigner)
+    );
+
+    // Only the registered schema validator can vouch for a schema.
+    let schema = schema_document("admin@janesbakery", &jane.admin, CAKE_SCHEMA);
+    let imposter = Validation {
+        validator: SchemaValidator::new(new_key()),
     };
-    let good = cake(br#"{"flavor":"lemon"}"#);
-    assert_eq!(registry.check_document(&good), Ok(SchemaCheck::Conforms));
-    let bad = registry.check_document(&cake(b"{}"));
+    assert_eq!(
+        imposter.publish(&schema, &mut node),
+        Err(Error::UnknownSigner)
+    );
+
+    let reference = validation.publish(&schema, &mut node).unwrap();
+    let cake = |data| document("admin@janesbakery", &jane.admin, "cake", &reference, data);
+    let good = node.check_document(&cake(r#"{"flavor":"lemon"}"#));
+    assert_eq!(good, Ok(SchemaCheck::Conforms));
+    let bad = node.check_document(&cake("{}"));
     assert!(matches!(bad, Err(Error::SchemaViolation(_))));
 }
 
-/// The hash of the built-in schema for schemas.
-fn schema_for_schemas() -> SchemaReference {
-    let root = include_bytes!("../schemas/signed/json_schema.document");
-    SchemaReference::Hash(ContentHash::of(root))
+#[test]
+fn schema_validators_can_have_separate_keys() {
+    let mut network = Network::new();
+    let first = network.start_validation();
+    let jane = network.join("janesbakery", 1);
+    let second_key = new_key();
+    let change = KeyChange {
+        id: id("schemas@supply-link"),
+        add: vec![record(&second_key)],
+        invalidate: vec![],
+        invalidate_all: None,
+        previous: network.last(&network.supply_link),
+    };
+    let change = network
+        .supply_link
+        .sign(&change, &network.supply_link.admin);
+    network.register(&change, 2).unwrap();
+
+    let second = Validation {
+        validator: SchemaValidator::new(second_key),
+    };
+    for (validation, name) in [(&first, "cake"), (&second, "bread")] {
+        let data = format!(r#"{{"name":"{name}","version":1,"schema":{{}}}}"#);
+        let schema = schema_document("admin@janesbakery", &jane.admin, &data);
+        let mut node = network.registry().clone();
+        assert!(validation.publish(&schema, &mut node).is_ok());
+    }
+}
+
+#[test]
+fn schema_validator_refuses_unsafe_schemas() {
+    let mut network = Network::new();
+    let validation = network.start_validation();
+    let jane = network.join("janesbakery", 1);
+    let schema = schema_document(
+        "admin@janesbakery",
+        &jane.admin,
+        r##"{"name":"cake","version":1,"schema":{"$ref":"#/$defs/a","$defs":{"a":{"$ref":"#/$defs/a"}}}}"##,
+    );
+    let result = validation.publish(&schema, &mut network.registry().clone());
+    assert!(matches!(result, Err(Error::InvalidSchema(_))));
+}
+
+#[test]
+fn thief_cannot_keep_recovery_from_taking_effect() {
+    let mut network = Network::new();
+    let jane = network.join("janesbakery", 1);
+    let replacement = new_key();
+    let recovery = KeyChange {
+        id: jane.admin_id(),
+        add: vec![record(&replacement)],
+        invalidate: vec![],
+        invalidate_all: Some(Compromised),
+        previous: network.last(&jane),
+    };
+    let recovery = jane.sign(&recovery, &jane.recovery);
+    // The thief's change lands first.
+    let thief = jane.account("thief", &new_key(), network.last(&jane));
+    network.register(&thief, 2).unwrap();
+    network.register(&recovery, 2).unwrap();
+
+    // The next ordinary change follows the recovery record.
+    assert_eq!(network.last(&jane), recovery.hash());
+    let result = network.change_keys(&jane, &replacement, 3, |c| c.add = vec![record(&new_key())]);
+    assert_eq!(result, Ok(()));
+
+    // Nobody can make the recovery take effect again.
+    let again = network.register(&recovery, 4);
+    assert!(matches!(again, Err(Error::InvalidRecord(_))));
+
+    // A recovery record must still belong to this organization's history.
+    let bob = network.join("bobsflour", 4);
+    let foreign = KeyChange {
+        id: jane.admin_id(),
+        add: vec![record(&new_key())],
+        invalidate: vec![],
+        invalidate_all: None,
+        previous: network.last(&bob),
+    };
+    let result = network.register(&jane.sign(&foreign, &jane.recovery), 5);
+    assert_eq!(result, Err(Error::HistoryConflict));
 }

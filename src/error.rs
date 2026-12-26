@@ -3,7 +3,7 @@
 use std::fmt;
 
 use crate::records::InvalidationReason;
-use crate::{ContentHash, RecordType};
+use crate::{RecordType, SchemaReference};
 
 /// Reasons that an operation in this library can fail.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,8 +39,10 @@ pub enum Error {
     /// A document claims to be the schema for schemas but is not the one built in.
     UntrustedRootSchema,
     /// The document that contains a schema is not available.
-    UnknownSchema(ContentHash),
-    /// A record type that the library acts on uses a schema that is not trusted for it.
+    UnknownSchema(SchemaReference),
+    /// A document refers to a schema document instead of a `validated_schema` document.
+    SchemaNotValidated,
+    /// A schema has the name of a built-in one but is not trusted for that purpose.
     UntrustedSchema(RecordType),
     /// A record uses a newer version of a schema than this software supports.
     UnsupportedSchemaVersion {
@@ -110,6 +112,10 @@ impl fmt::Display for Error {
             Self::MalformedOrganizationName => write!(f, "malformed organization name"),
             Self::UntrustedRootSchema => write!(f, "the document is not the schema for schemas"),
             Self::UnknownSchema(hash) => write!(f, "the schema {hash} is not available"),
+            Self::SchemaNotValidated => write!(
+                f,
+                "the document refers directly to a schema document, not to a validated schema"
+            ),
             Self::UntrustedSchema(record_type) => {
                 write!(f, "the schema is not trusted for record type {record_type}")
             }

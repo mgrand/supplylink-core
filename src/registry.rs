@@ -12,6 +12,7 @@ use crate::records::{
     OrganizationRegistration, Receipt, Record, RecoveryKeyChange, SuborganizationApproval,
     SuborganizationWithdrawal,
 };
+use crate::schema::validator_id;
 use crate::{
     ContentHash, Document, Error, OrganizationName, PrincipalId, PublicKey, PublicSuffixes,
     RegistrationAuthority, SchemaCheck, SchemaSet, Timestamp,
@@ -82,6 +83,8 @@ struct Organization {
     recovery_key: PublicKey,
     accounts: HashMap<PrincipalId, Vec<RegisteredKey>>,
     last_record: ContentHash,
+    /// All of the organization's records, including the last.
+    records: HashSet<ContentHash>,
     /// When the parent withdrew its approval.
     withdrawn: Option<Time>,
 }
@@ -248,10 +251,18 @@ impl Registry {
         self.schemas.check(document)
     }
 
-    /// Makes the schema in a document available for checking other documents.
-    pub fn add_schema(&mut self, document: &Document) -> Result<(), Error> {
-        self.check_signer(document)?;
-        self.schemas.add(document)
+    /// Makes a schema available for checking other documents.
+    ///
+    /// The first document is the `validated_schema` document, which vouches for the second,
+    /// the schema document.
+    pub fn add_schema(&mut self, validated: &Document, schema: &Document) -> Result<(), Error> {
+        self.check_signer(validated)?;
+        self.schemas.add(validated, schema)
+    }
+
+    /// The schemas that are available for checking documents.
+    pub fn schemas(&self) -> &SchemaSet {
+        &self.schemas
     }
 
     /// All the keys that an identity has had.
@@ -332,6 +343,10 @@ impl Registry {
     /// Works out the effect that a record would have if it were next in the history chain.
     fn evaluate(&self, document: &Document, time: Time) -> Result<Change, Error> {
         let _ = self.schemas.check(document)?;
+        // Anyone can send a record again. An old recovery record must not take effect twice.
+        if self.applied.contains(&document.hash()) {
+            return Err(Error::InvalidRecord("the record has already taken effect"));
+        }
         match document.record_type().as_str() {
             OrganizationRegistration::TYPE => self.register_organization(document),
             SuborganizationApproval::TYPE => {
@@ -389,6 +404,10 @@ impl Registry {
 
     /// Checks that a record was signed by an organization's administrator, or with its
     /// recovery key, and that it follows the organization's last record.
+    ///
+    /// A record that is signed with the recovery key may follow any of the organization's
+    /// records. Otherwise, a thief who has an administrator key could keep making changes
+    /// so that the recovery record always comes too late.
     fn check_admin_record(
         &self,
         document: &Document,
@@ -409,10 +428,15 @@ impl Registry {
             self.check_active_signer(document)?;
             SignedWith::AdminKey
         };
-        if *previous != organization.last_record {
-            return Err(Error::HistoryConflict);
+        let follows = match signed_with {
+            SignedWith::AdminKey => *previous == organization.last_record,
+            SignedWith::RecoveryKey => organization.records.contains(previous),
+        };
+        if follows {
+            Ok(signed_with)
+        } else {
+            Err(Error::HistoryConflict)
         }
-        Ok(signed_with)
     }
 
     fn register_organization(&self, document: &Document) -> Result<Change, Error> {
@@ -456,6 +480,7 @@ impl Registry {
             recovery_key,
             accounts: HashMap::new(),
             last_record: document.hash(),
+            records: HashSet::new(),
             withdrawn: None,
         };
         let admin_key = RegisteredKey::new(&record.admin_key)?;
@@ -531,9 +556,10 @@ impl Registry {
             .iter()
             .filter(|k| k.status == KeyStatus::Active)
             .count();
-        if active > 1 && !record.id.is_admin() {
+        let may_have_several = record.id.is_admin() || record.id == validator_id();
+        if active > 1 && !may_have_several {
             return Err(Error::InvalidRecord(
-                "only an administrator may have several active keys",
+                "this identity may have only one active key",
             ));
         }
         Ok(Change::SetKeys(record.id, keys))
@@ -569,7 +595,9 @@ impl Registry {
             }
         }
         let organization = self.organizations.get_mut(document.signer().organization());
-        organization.expect("was checked").last_record = hash.clone();
+        let organization = organization.expect("was checked");
+        organization.last_record = hash.clone();
+        organization.records.insert(hash.clone());
         self.applied.insert(hash);
     }
 }

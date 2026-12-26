@@ -11,7 +11,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::schema::built_in_schema;
 use crate::{
     ContentHash, DataFormat, Document, Error, Metadata, OrganizationName, PrincipalId, PublicKey,
-    SchemaReference, SigningKey, Timestamp,
+    RecordType, SchemaReference, SigningKey, Timestamp,
 };
 
 /// A record that the library knows the meaning of.
@@ -64,6 +64,7 @@ records! {
     KeyChange => "key_change",
     RecoveryKeyChange => "recovery_key_change",
     Receipt => "receipt",
+    ValidatedSchema => "validated_schema",
 }
 
 /// Registers an organization or suborganization. Signed with the recovery key.
@@ -131,7 +132,8 @@ pub struct KeyChange {
     /// is signed with the recovery key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub invalidate_all: Option<InvalidationReason>,
-    /// The organization's previous record.
+    /// The organization's previous record, or any earlier one if this record is signed with
+    /// the recovery key.
     pub previous: ContentHash,
 }
 
@@ -192,6 +194,19 @@ pub enum Confirmation {
     Registration,
     /// Only the time that the document was received.
     Time,
+}
+
+/// A schema validator's statement that a schema is valid and safe to use. Signed by
+/// `schemas@supply-link`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ValidatedSchema {
+    /// The hash of the schema document.
+    pub schema_document: ContentHash,
+    /// The name of the schema, which is the record type that it describes.
+    pub name: RecordType,
+    /// The version of the schema.
+    pub version: u64,
 }
 
 /// A public key as it is written in records.
@@ -255,4 +270,10 @@ macro_rules! as_text {
     };
 }
 
-as_text!(ContentHash, OrganizationName, PrincipalId, Timestamp);
+as_text!(
+    ContentHash,
+    OrganizationName,
+    PrincipalId,
+    RecordType,
+    Timestamp
+);

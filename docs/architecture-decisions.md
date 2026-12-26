@@ -385,7 +385,7 @@ to show that it was made for supply-link.
 * An organization or suborganization has only one administrator identity, `admin`.
 * An `admin` identity may have multiple active key pairs, so that multiple people can
   perform administrator actions. No other identity may have more than one active key
-  pair.
+  pair. Decision 29 adds an exception.
 * There must be a way to invalidate a key pair.
 
 ### Reason
@@ -518,7 +518,8 @@ be part of `janesbakery`.
 
 ### Decision
 * All of an organization's records form one history. Each record after the first refers
-  to the organization's previous record by hash.
+  to the organization's previous record by hash. As an exception, a record that is signed
+  with the recovery key may refer to any earlier record in the organization's history.
 * Notary receipts are linked: each refers to the notary function's previous receipt.
   The linked receipts are the history chain.
 * When records conflict, the first valid one to land in the history chain takes effect,
@@ -534,6 +535,10 @@ notaries themselves resolve races deterministically will not be practical.
 * A receipt does not guarantee that a record took effect. That is known from its place
   in the history chain.
 * A change that lost a race must be made again, referring to the newer record.
+* Because of the exception, a thief who has an administrator key cannot prevent recovery
+  by constantly making changes.
+* No record can take effect twice. Otherwise, anyone could send an old recovery record
+  again.
 
 ## 24. Record types are defined by schemas, not by code
 
@@ -551,6 +556,8 @@ notaries themselves resolve races deterministically will not be practical.
 * A schema contains its name, which must equal the `record_type` of the documents that
   use it.
 * For now, a schema cannot refer to another schema.
+
+Decision 28 changes what the `schema` field refers to.
 
 ### Consequences
 * Anyone can add a record type by publishing a schema, without changing the core library.
@@ -619,6 +626,79 @@ device is not practical.
 * Making people aware that labels are public is a responsibility of the consumers of the
   core library. See `consumer-guidance.md`.
 
+## 28. Schemas must be validated before they are used
+
+* **Date:** 2026-12-25
+* **Status:** Accepted
+* **Changes:** What the `schema` field contains in decisions 24 and 25
+
+### Decision
+* Just as registrations must be confirmed by a notary, schemas must be checked by a schema
+  validator. This is a role, like that of a notary.
+* A schema validator checks a schema document. If it is valid and safe to use, the schema
+  validator produces a `validated_schema` document, signed by `schemas@supply-link`, that
+  contains the hash of the schema document and the schema's name and version.
+* The `schema` field of a document contains the hash of a `validated_schema` document, not
+  of a schema document.
+* There are two exceptions. Documents whose record type is `json_schema` or
+  `validated_schema` refer directly to schema documents that are built into the library
+  and trusted by hash.
+* A schema validator rejects schemas that could make checking data take an unreasonable
+  amount of time or memory. It checks that a new version of a schema follows the rules in
+  decision 26.
+
+### Reason
+Schemas from strangers can cause harm in many ways, so forbidding particular features is
+the wrong approach. Checking each schema once, before it is used, allows useful features
+such as recursive definitions.
+
+The exceptions are necessary because no document can contain its own hash, even
+indirectly. The schema for `validated_schema` documents would otherwise need a
+`validated_schema` document that refers to itself, and that schema is itself a
+`json_schema` document. Nothing in the mechanism depends on `bson_schema`, so it is not an
+exception.
+
+### Consequences
+* To use a schema, a node must have both the `validated_schema` document and the schema
+  document.
+* Nodes rely on schema validators, and do not repeat all of their checks.
+* Nobody but a schema validator can make a new version of a built-in schema available, and
+  it accepts one only from `schemas@supply-link`.
+
+## 29. Schema validators have separate key pairs
+
+* **Date:** 2026-12-26
+* **Status:** Accepted
+* **Changes:** The rule in decision 18 that only `admin` may have several active key pairs
+
+### Decision
+`schemas@supply-link` may have multiple active key pairs.
+
+### Reason
+Several schema validators can then share the identity without sharing a private key.
+
+### Consequences
+* The `key` field of a `validated_schema` document shows which key pair signed it.
+* The administrator of `supply-link` can invalidate one validator's key pair without
+  affecting the others.
+
+## 30. Physical goods are checked by whoever has possession of them
+
+* **Date:** 2026-12-26
+* **Status:** Accepted
+
+### Decision
+When a transaction transfers or transports tangible goods, each participant in the supply
+chain checks that it matches reality while it has physical possession of the goods.
+
+### Reason
+This is how supply chains for tangible goods have always worked.
+
+### Consequences
+* The core library shows who signed which statements about goods. It does not show that
+  the goods match them. For example, it cannot detect that a genuine label was copied onto
+  other goods.
+
 ## Open Questions
 These have not been decided. Each will become a numbered entry when it is.
 
@@ -634,7 +714,6 @@ These have not been decided. Each will become a numbered entry when it is.
   punctuation characters are allowed, because it is easier to allow more later than to
   allow less.
 * What happens to receipts that a notary issued after its key was compromised?
-* How is the Public Suffix List delivered to nodes? For now, the caller must supply it.
 * What happens to a suborganization's existing documents when approval is withdrawn? For
   now, only documents with a receipt from before the withdrawal remain valid.
 * How is a recovery key stored, and how is it replaced?
@@ -665,3 +744,9 @@ These tasks have no planned date.
 * Remove the built-in registration of the `notary` organization (decision 21) once the
   necessary registrations have been signed and the registration authority can get its
   starting point from elsewhere.
+* Move the Public Suffix List from the library, where it is embedded for now, to the
+  shared configuration that is protected by a Merkle tree, once that mechanism exists.
+* Create our own list of public DNS suffixes by querying the root DNS database and IANA
+  documents and databases, to replace the Public Suffix List, which is licensed under the
+  Mozilla Public License 2.0. The root and IANA list only top-level domains such as `uk`,
+  so another source is needed for suffixes such as `co.uk`.

@@ -16,7 +16,8 @@ records do not repeat them.
 * `previous` is the hash of the organization's previous record. An organization's
   records therefore form a single history that starts with its registration. If two
   administrators make changes at the same time, the first to land in the history chain
-  takes effect, and the other must be made again.
+  takes effect, and the other must be made again. A record that is signed with the
+  recovery key may instead refer to any earlier record of the organization.
 * A record with an unknown field is rejected, so that a notary never confirms something
   it does not understand.
 * Records, including labels, are public and permanent.
@@ -68,8 +69,8 @@ suborganizations.
 ## `key_change`
 
 Adds and invalidates key pairs of one identity in a single step. Signed by the
-organization's administrator or recovery key. Afterward, an identity other than `admin`
-must not have more than one active key pair.
+organization's administrator or recovery key. Afterward, an identity other than an `admin`
+or `schemas@supply-link` must not have more than one active key pair.
 
 | Field | Required | Value |
 |---|---|---|
