@@ -375,6 +375,142 @@ to show that it was made for supply-link.
 * Base64url makes an ML-DSA-65 signature 4,412 characters rather than 3,309 bytes, but
   a document whose data is JSON is entirely text.
 
+## 18. Recovery keys and multiple administrator key pairs
+
+* **Date:** 2026-12-25
+* **Status:** Accepted
+
+### Decision
+* A recovery key is required when an organization is registered.
+* An organization or suborganization has only one administrator identity, `admin`.
+* An `admin` identity may have multiple active key pairs, so that multiple people can
+  perform administrator actions. No other identity may have more than one active key
+  pair.
+* There must be a way to invalidate a key pair.
+
+### Reason
+The recovery key allows an organization to recover from the loss of its other keys,
+even if it has only one person. Multiple key pairs let several people act as the
+administrator without sharing a private key.
+
+### Consequences
+* The `key` field of a document (decision 17) shows which administrator key pair signed
+  it, although the `signer` is the same for all of them.
+* A node must be able to find out which of a principal's key pairs are active, and which
+  have been invalidated.
+
+## 19. Control and status of key pairs
+
+* **Date:** 2026-12-25
+* **Status:** Accepted
+
+### Decision
+* Any active administrator key pair may add or invalidate administrator key pairs, and
+  may manage the key pairs of the organization's other identities.
+* The recovery key overrides administrator key pairs. It may invalidate all of them and
+  add a new one, and they cannot prevent this.
+* Only the recovery key may replace the recovery key.
+* Every key pair has one of these statuses:
+
+| Status | Documents signed while it was active | New documents |
+|---|---|---|
+| Active | Valid | Valid |
+| Retired, such as when a phone is replaced or a person leaves | Valid | Rejected |
+| Compromised, meaning stolen or copied | Valid only if shown to predate the compromise | Rejected |
+
+### Reason
+If administrator key pairs could not be overridden, a thief with one of them could lock
+the owner out of the organization permanently.
+
+### Consequences
+* Because signers choose their own timestamps, evidence from someone other than the
+  signer is needed to show when a document was signed. How this is provided is not
+  decided.
+
+## 20. Notaries provide evidence of registration and time
+
+* **Date:** 2026-12-25
+* **Status:** Accepted
+
+### Decision
+* A notary is a role, not a kind of node. The core library contains the notary logic, so
+  that a notary can run in a test, a command-line program or a server node.
+* A notary checks a document and issues a receipt, which is a signed document that
+  contains the hash of the original and the time that the notary received it.
+* An organization's registration is signed with its recovery key and lists its first
+  administrator key pair. The registration is pending until a notary issues a receipt
+  for it.
+* Later changes to an organization's key pairs also need a receipt. Other documents need
+  one only when proof of time matters.
+* Notaries are identities that end with `@notary` or `.notary`, such as `first@notary`
+  or `first@east.notary`.
+* `admin@notary` is used only to sign the registrations of other notaries.
+* The administrator of a suborganization of `notary`, such as `admin@east.notary`, may
+  also register notaries, within its own suborganization.
+* There will be a single notary at first, and no suborganizations of `notary`.
+
+### Reason
+An organization's signature shows who made a registration, but not that the name was
+free or when the registration was made. Making the notary a role allows the core library
+to be developed and used before there are server nodes, without changing the format of
+documents or receipts later.
+
+Suborganizations of `notary` may be needed in the future to comply with different laws
+in different jurisdictions.
+
+### Consequences
+* The organization name `notary` is reserved and cannot be registered by others.
+* A receipt is accepted only if its signer's registration can be traced to
+  `admin@notary`, either directly or through the administrators of suborganizations of
+  `notary`. An ID that ends in `notary` is not enough by itself.
+* The code that checks receipts must support suborganizations from the start, so that
+  adding the first one does not require a software upgrade.
+* A receipt does not mean that an organization is legitimate. That is the purpose of
+  evidence (decision 6).
+* A notary can refuse a registration, favor someone or lie about the time, but it cannot
+  create or change an organization's registration.
+
+## 21. A registration authority abstraction decides where trust starts
+
+* **Date:** 2026-12-25
+* **Status:** Accepted
+
+### Decision
+* The core library has a registration authority abstraction, which decides whether the
+  registration of the `notary` organization is trusted. All code that needs this answer
+  gets it through the abstraction.
+* The first implementation uses a built-in starting point: the hash of the `notary`
+  organization's registration document is part of the core library. This is the only
+  registration that is accepted without a receipt.
+
+### Reason
+No notary exists before the `notary` organization, so its own registration cannot have
+a receipt. The abstraction allows a more flexible mechanism to be built in the future.
+
+### Consequences
+* Tests can use an implementation that trusts a temporary `notary` organization.
+* Lost or compromised `admin@notary` key pairs can be replaced using the recovery key
+  of the `notary` organization, without a software upgrade.
+* While the starting point is built in, losing control of that recovery key requires a
+  software upgrade, so the recovery key must be protected especially well.
+
+## 22. Suborganizations require parent approval
+
+* **Date:** 2026-12-25
+* **Status:** Accepted
+
+### Decision
+The registration of a suborganization must be approved by its parent organization, in a
+document signed by the parent's administrator. The parent may withdraw its approval.
+
+### Reason
+Without required approval, a stranger could register `sales.janesbakery` and appear to
+be part of `janesbakery`.
+
+### Consequences
+* A suborganization's registration is not valid without its parent's approval.
+* `admin@notary` can shut down a suborganization of `notary` by withdrawing approval.
+
 ## Open Questions
 These have not been decided. Each will become a numbered entry when it is.
 
@@ -389,7 +525,9 @@ These have not been decided. Each will become a numbered entry when it is.
 * Which other account names are reserved?
 * Which email address syntax is accepted, and how are IDs compared (letter case,
   international characters)?
-* How is a key replacement authorized when the old key has been lost?
+* What happens to a suborganization's existing documents when approval is withdrawn?
+* How is a recovery key stored, and how is it replaced?
+* Does a suborganization have its own recovery key?
 * How does a node find newer documents that refer to a document it already has?
 * How is support for a new signature algorithm delivered to nodes without a complete
   software upgrade, and how is the new code trusted (decision 15)?
@@ -400,3 +538,8 @@ These decisions are deliberately postponed until the stated point is reached.
 * **When Merkle trees are first used (decision 8):** choose the hash algorithm for
   Merkle trees. It may be stronger than the one used for document hashes
   (decision 16).
+* **When a second notary is introduced (decision 20):** choose how notaries agree, so
+  that two of them cannot give the same name to different organizations.
+* **When the first suborganization of `notary` is created (decision 20):** choose whether
+  its notaries are limited to certain organizations or jurisdictions, and whether their
+  receipts are accepted everywhere.
