@@ -1,7 +1,9 @@
 //! The notary role, which issues receipts for documents.
 
+use std::sync::Arc;
+
 use crate::records::{Confirmation, Receipt, Record};
-use crate::{Document, Error, Outcome, PrincipalId, Registry, SigningKey, Timestamp};
+use crate::{Document, Error, KeyStore, Outcome, PrincipalId, Registry, Timestamp};
 
 /// A notary that keeps the history chain by itself.
 ///
@@ -9,15 +11,15 @@ use crate::{Document, Error, Outcome, PrincipalId, Registry, SigningKey, Timesta
 /// been decided.
 pub struct Notary {
     id: PrincipalId,
-    key: SigningKey,
+    keys: Arc<dyn KeyStore>,
     registry: Registry,
 }
 
 impl Notary {
     /// Creates a notary that continues the history chain of a registry, in which the
-    /// notary must be registered with the given key.
-    pub fn new(id: PrincipalId, key: SigningKey, registry: Registry) -> Self {
-        Self { id, key, registry }
+    /// notary must be registered. The key store must have the notary's active key.
+    pub fn new(id: PrincipalId, keys: Arc<dyn KeyStore>, registry: Registry) -> Self {
+        Self { id, keys, registry }
     }
 
     /// What the notary knows from the history chain.
@@ -46,13 +48,14 @@ impl Notary {
         confirms: Confirmation,
     ) -> Result<Document, Error> {
         self.registry.check_time(now)?;
+        let signer = self.registry.find_signer(&*self.keys, &self.id)?;
         let receipt = Receipt {
             document: document.hash(),
             received: now.clone(),
             confirms,
             previous_receipt: self.registry.last_receipt().cloned(),
         }
-        .sign(&self.id, now, &self.key)?;
+        .sign(&self.id, now, &*signer)?;
         match self.registry.apply(document, &receipt)? {
             Outcome::NoEffect(error) => Err(error),
             Outcome::Applied | Outcome::TimeRecorded => Ok(receipt),

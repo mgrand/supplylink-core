@@ -9,7 +9,9 @@ records do not repeat them.
 
 ## Common Rules
 
-* A **hash** is text such as `sha-384:cb00…`. It refers to a document or a public key.
+* A **hash** is text such as `sha-384:cb00…`. It refers to a document or a public key. The
+  hash of a public key covers the name of its algorithm, a `:` and the raw bytes of the
+  key.
 * A **public key** is an object with `algorithm`, such as `ml-dsa-65`, and
   `public_key`, the raw key in unpadded base64url. Except for recovery keys, it may also
   have a `label` of up to 64 characters.

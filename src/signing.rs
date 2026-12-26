@@ -6,12 +6,23 @@
 
 use std::fmt;
 
+use aws_lc_rs::pkcs8;
 use aws_lc_rs::signature::{
     KeyPair, ML_DSA_65_SIGNING, PqdsaKeyPair, PqdsaSigningAlgorithm, UnparsedPublicKey,
 };
 
 use crate::error::check_length;
 use crate::{AlgorithmStatus, ContentHash, Error, SignatureAlgorithm};
+
+/// Something that can create signatures with one private key, such as a [`SigningKey`] or a
+/// key inside secure hardware.
+pub trait Signer: Send + Sync {
+    /// The public key that verifies the signatures.
+    fn public_key(&self) -> PublicKey;
+
+    /// Signs the exact bytes of some content.
+    fn sign(&self, content: &[u8]) -> Result<Signature, Error>;
+}
 
 /// A private key that creates signatures.
 pub struct SigningKey {
@@ -29,6 +40,27 @@ impl SigningKey {
             algorithm,
             key_pair,
         })
+    }
+
+    /// Loads a key that was saved with [`SigningKey::to_pkcs8`].
+    pub fn from_pkcs8(algorithm: SignatureAlgorithm, bytes: &[u8]) -> Result<Self, Error> {
+        let key_pair = PqdsaKeyPair::from_pkcs8(provider(algorithm), bytes)
+            .map_err(|_| Error::MalformedPrivateKey)?;
+        Ok(Self {
+            algorithm,
+            key_pair,
+        })
+    }
+
+    /// Returns the private key in PKCS#8 form, so that it can be saved.
+    ///
+    /// The result is **not encrypted**. Anyone who has it can sign as the owner of the key.
+    /// Encrypt it, or put it in the secure storage of the device.
+    pub fn to_pkcs8(&self) -> Result<PrivateKeyBytes, Error> {
+        let document = self.key_pair.to_pkcs8v1();
+        document
+            .map(PrivateKeyBytes)
+            .map_err(|_| Error::CryptographyFailure)
     }
 
     /// The algorithm that the key is tied to.
@@ -57,6 +89,33 @@ impl SigningKey {
             algorithm: self.algorithm,
             bytes: bytes.into(),
         })
+    }
+}
+
+impl Signer for SigningKey {
+    fn public_key(&self) -> PublicKey {
+        self.public_key()
+    }
+
+    fn sign(&self, content: &[u8]) -> Result<Signature, Error> {
+        self.sign(content)
+    }
+}
+
+/// An unencrypted private key. It is erased from memory when it is dropped.
+pub struct PrivateKeyBytes(pkcs8::Document);
+
+impl PrivateKeyBytes {
+    /// The bytes of the private key.
+    pub fn as_bytes(&self) -> &[u8] {
+        self.0.as_ref()
+    }
+}
+
+impl fmt::Debug for PrivateKeyBytes {
+    /// Omits the private key.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PrivateKeyBytes").finish_non_exhaustive()
     }
 }
 
@@ -96,9 +155,21 @@ impl PublicKey {
         &self.bytes
     }
 
-    /// The hash of the raw bytes of the key, which documents use to refer to it.
+    /// The hash that documents use to refer to the key.
+    ///
+    /// It covers the name of the key's algorithm, a `:` and the raw bytes of the key, so it
+    /// identifies a key for one algorithm.
     pub fn fingerprint(&self) -> ContentHash {
-        ContentHash::of(&self.bytes)
+        ContentHash::of(&self.named_bytes())
+    }
+
+    /// Whether a hash refers to this key. This uses the hash's own algorithm.
+    pub fn has_fingerprint(&self, hash: &ContentHash) -> bool {
+        hash.matches(&self.named_bytes())
+    }
+
+    fn named_bytes(&self) -> Vec<u8> {
+        [self.algorithm.name().as_bytes(), b":", &self.bytes].concat()
     }
 
     /// Checks that a signature was made for exactly this content by the holder of the
@@ -150,7 +221,7 @@ fn provider(algorithm: SignatureAlgorithm) -> &'static PqdsaSigningAlgorithm {
     }
 }
 
-fn check_active(algorithm: SignatureAlgorithm) -> Result<(), Error> {
+pub(crate) fn check_active(algorithm: SignatureAlgorithm) -> Result<(), Error> {
     match algorithm.status() {
         AlgorithmStatus::Active => Ok(()),
         AlgorithmStatus::VerifyOnly => Err(Error::AlgorithmNotActive(algorithm.name())),
@@ -303,8 +374,47 @@ mod tests {
     }
 
     #[test]
+    fn fingerprint_covers_the_algorithm_name_and_the_key() {
+        let key = |algorithm| PublicKey {
+            algorithm,
+            bytes: (*b"key").into(),
+        };
+        let (current, other) = (key(MlDsa65), key(RetiredForTest));
+        assert_eq!(current.fingerprint(), ContentHash::of(b"ml-dsa-65:key"));
+        assert_ne!(current.fingerprint(), other.fingerprint());
+        assert!(current.has_fingerprint(&current.fingerprint()));
+        assert!(!current.has_fingerprint(&other.fingerprint()));
+        assert!(!current.has_fingerprint(&ContentHash::of(b"key")));
+    }
+
+    #[test]
     fn debug_output_omits_the_private_key() {
         let key = SigningKey::generate(MlDsa65).unwrap();
         assert_eq!(format!("{key:?}"), "SigningKey { algorithm: MlDsa65, .. }");
+        let saved = key.to_pkcs8().unwrap();
+        assert_eq!(format!("{saved:?}"), "PrivateKeyBytes { .. }");
+    }
+
+    #[test]
+    fn saved_key_can_be_loaded() {
+        let key = SigningKey::generate(MlDsa65).unwrap();
+        let saved = key.to_pkcs8().unwrap();
+        let loaded = SigningKey::from_pkcs8(MlDsa65, saved.as_bytes()).unwrap();
+        assert_eq!(loaded.public_key(), key.public_key());
+        let signature = loaded.sign(CONTENT).unwrap();
+        assert_eq!(key.public_key().verify(CONTENT, &signature), Ok(()));
+    }
+
+    #[test]
+    fn damaged_or_unsuitable_saved_keys_are_rejected() {
+        let saved = SigningKey::generate(MlDsa65).unwrap().to_pkcs8().unwrap();
+        let bytes = saved.as_bytes();
+        let mut damaged = bytes.to_vec();
+        damaged[0] ^= 1;
+        let other = old_key(RetiredForTest).to_pkcs8().unwrap();
+        for bad in [&[], &bytes[..bytes.len() - 1], &damaged, other.as_bytes()] {
+            let result = SigningKey::from_pkcs8(MlDsa65, bad);
+            assert_eq!(result.unwrap_err(), Error::MalformedPrivateKey);
+        }
     }
 }

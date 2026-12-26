@@ -10,13 +10,18 @@ use supply_link_core::records::{
     OrganizationRegistration, Record, SuborganizationApproval,
 };
 use supply_link_core::{
-    ContentHash, DataFormat, Document, Error, KnownRegistrations, Metadata, Notary, PrincipalId,
-    PublicSuffixes, Registry, SchemaReference, SchemaValidator, SignatureAlgorithm, SigningKey,
-    Timestamp,
+    ContentHash, DataFormat, Document, Error, KnownRegistrations, MemoryKeyStore, Metadata, Notary,
+    PrincipalId, PublicSuffixes, Registry, SchemaReference, SchemaValidator, SignatureAlgorithm,
+    SigningKey, Timestamp,
 };
 
 pub fn new_key() -> SigningKey {
     SigningKey::generate(SignatureAlgorithm::MlDsa65).unwrap()
+}
+
+/// A key store that contains some keys.
+pub fn store<const N: usize>(keys: [SigningKey; N]) -> Arc<MemoryKeyStore> {
+    Arc::new(keys.into_iter().collect())
 }
 
 pub fn id(text: &str) -> PrincipalId {
@@ -118,7 +123,7 @@ impl Network {
             notary_owner,
             supply_link,
             supply_link_registration,
-            notary: Notary::new(id("first@notary"), notary_key, start.clone()),
+            notary: Notary::new(id("first@notary"), store([notary_key]), start.clone()),
             start,
             chain: Vec::new(),
         }
@@ -160,7 +165,7 @@ impl Network {
             .account("schemas", &key, registration.hash());
         self.register(&account, 0).unwrap();
         Validation {
-            validator: SchemaValidator::new(key),
+            validator: SchemaValidator::new(store([key])),
         }
     }
 

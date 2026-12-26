@@ -14,8 +14,8 @@ use crate::records::{
 };
 use crate::schema::validator_id;
 use crate::{
-    ContentHash, Document, Error, OrganizationName, PrincipalId, PublicKey, PublicSuffixes,
-    RegistrationAuthority, SchemaCheck, SchemaSet, Timestamp,
+    ContentHash, Document, Error, KeyStore, OrganizationName, PrincipalId, PublicKey,
+    PublicSuffixes, RegistrationAuthority, SchemaCheck, SchemaSet, Signer, Timestamp,
 };
 
 const NOTARY: &str = "notary";
@@ -26,6 +26,7 @@ type Time = i128;
 
 /// The status of a key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum KeyStatus {
     /// The key may be used.
     Active,
@@ -128,6 +129,7 @@ enum SignedWith {
 /// What happened to a document that landed in the history chain.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[must_use]
+#[non_exhaustive]
 pub enum Outcome {
     /// The record took effect.
     Applied,
@@ -271,6 +273,31 @@ impl Registry {
         organization.accounts.get(id).map(Vec::as_slice)
     }
 
+    /// Finds a key in a key store that can sign on behalf of a principal now.
+    ///
+    /// The key must be registered to the principal and active. If the key store has several
+    /// such keys, this returns the one that was registered first. Recovery keys are never
+    /// returned.
+    pub fn find_signer(
+        &self,
+        keys: &dyn KeyStore,
+        id: &PrincipalId,
+    ) -> Result<Arc<dyn Signer>, Error> {
+        if self.withdrawn(id.organization()).is_some() {
+            return Err(Error::ApprovalWithdrawn);
+        }
+        let registered = self.keys(id).ok_or(Error::UnknownSigner)?;
+        for key in registered.iter().filter(|k| k.status == KeyStatus::Active) {
+            if let Some(signer) = keys.find(&key.key.fingerprint())? {
+                if signer.public_key() != key.key {
+                    return Err(Error::KeyStoreFailure("it returned another key".to_owned()));
+                }
+                return Ok(signer);
+            }
+        }
+        Err(Error::NoSigningKey(id.clone()))
+    }
+
     /// The record that an organization's next record must refer to.
     pub fn last_record(&self, organization: &OrganizationName) -> Option<&ContentHash> {
         self.organizations.get(organization).map(|o| &o.last_record)
@@ -289,7 +316,7 @@ impl Registry {
         self.keys(id)
             .into_iter()
             .flatten()
-            .find(|k| key.matches(k.key.as_bytes()))
+            .find(|k| k.key.has_fingerprint(key))
             .ok_or(Error::UnknownSigner)
     }
 
@@ -418,7 +445,7 @@ impl Registry {
             return Err(Error::NotAuthorized);
         }
         let organization = self.organization(name)?;
-        let signed_with = if document.key().matches(organization.recovery_key.as_bytes()) {
+        let signed_with = if organization.recovery_key.has_fingerprint(document.key()) {
             document.verify(&organization.recovery_key)?;
             if self.withdrawn(name).is_some() {
                 return Err(Error::ApprovalWithdrawn);
@@ -464,7 +491,7 @@ impl Registry {
             (Some(parent), Some(approval)) => {
                 let approval = self.approvals.get(approval).ok_or(Error::NotApproved)?;
                 let matches = approval.organization == name
-                    && approval.recovery_key.matches(recovery_key.as_bytes());
+                    && recovery_key.has_fingerprint(&approval.recovery_key);
                 if !matches {
                     return Err(Error::NotApproved);
                 }
@@ -507,7 +534,7 @@ impl Registry {
         for invalidation in &record.invalidate {
             let key = keys
                 .iter_mut()
-                .find(|k| invalidation.key.matches(k.key.as_bytes()))
+                .find(|k| k.key.has_fingerprint(&invalidation.key))
                 .ok_or(Error::InvalidRecord("there is no such key"))?;
             // A retired key may later be found to have been compromised, but not the reverse.
             let allowed = match key.status {

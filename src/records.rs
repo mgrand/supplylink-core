@@ -11,7 +11,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::schema::built_in_schema;
 use crate::{
     ContentHash, DataFormat, Document, Error, Metadata, OrganizationName, PrincipalId, PublicKey,
-    RecordType, SchemaReference, SigningKey, Timestamp,
+    RecordType, SchemaReference, Signer, Timestamp,
 };
 
 /// A record that the library knows the meaning of.
@@ -24,7 +24,7 @@ pub trait Record: Serialize + DeserializeOwned {
         &self,
         signer: &PrincipalId,
         timestamp: &Timestamp,
-        key: &SigningKey,
+        key: &dyn Signer,
     ) -> Result<Document, Error> {
         let schema = built_in_schema(Self::TYPE).expect("every record has a built-in schema");
         let metadata = Metadata {
@@ -154,6 +154,7 @@ pub struct Invalidation {
 /// Why a key is no longer active.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum InvalidationReason {
     /// The key is no longer used, for example because a phone was replaced.
     Retired,
@@ -189,6 +190,7 @@ pub struct Receipt {
 /// What a receipt is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum Confirmation {
     /// The document is a registration record that should take effect.
     Registration,

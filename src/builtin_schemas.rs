@@ -16,101 +16,101 @@ pub(crate) struct BuiltInSchema {
 }
 
 /// The hash of the schema for schemas.
-pub(crate) const ROOT_HASH: &str = "sha-384:d8536049ebb681d5d827461540f84cb5516700597e87df96e3a085ed5f3563eb4fbb45fa6f770d7c72fdf81d032ba478";
+pub(crate) const ROOT_HASH: &str = "sha-384:4a4ea10cef6f6827a6d9ad9961538b2eec857612087cef1747af9ac56f68da610fba5aaf97c1f4f6daebc5d2f8b250a7";
 
 /// The built-in schemas. The first is the schema for schemas.
 pub(crate) const SCHEMAS: &[BuiltInSchema] = &[
     BuiltInSchema {
         name: "json_schema",
-        hash: "sha-384:d8536049ebb681d5d827461540f84cb5516700597e87df96e3a085ed5f3563eb4fbb45fa6f770d7c72fdf81d032ba478",
+        hash: "sha-384:4a4ea10cef6f6827a6d9ad9961538b2eec857612087cef1747af9ac56f68da610fba5aaf97c1f4f6daebc5d2f8b250a7",
         schema: "root",
         document: include_bytes!("../schemas/signed/json_schema.document"),
         validated: None,
     },
     BuiltInSchema {
         name: "validated_schema",
-        hash: "sha-384:110a0a5b93e0d7e7ac563e3904442132b3814e2fabbc3f62f0dadc7d9f0570643efa1254f02597fd35ed12d7dda06aba",
+        hash: "sha-384:8f7bdc421dbb9bd56f3dac9f588fe6a0abc40976de6e736b9b94a92e7d3801f561d7bb19f922ff62478581e6e8a62ec6",
         schema: ROOT_HASH,
         document: include_bytes!("../schemas/signed/validated_schema.document"),
         validated: None,
     },
     BuiltInSchema {
         name: "bson_schema",
-        hash: "sha-384:3c2036c63435de50bc1896419f9650d547f407d72881d8c52aae253c6d0587eefe84707fe4af95451e83211043a230d5",
+        hash: "sha-384:725709e996dbd8114c00b2aa700f9cabd51263da776c311cdcf52e9a8d1604c3644f23d0741944974b3cf268752b955d",
         schema: ROOT_HASH,
         document: include_bytes!("../schemas/signed/bson_schema.document"),
         validated: Some((
-            "sha-384:919fdb7cda6cbc91ae03f227425ddee614c9f1de45518866eb1372a5885b029340ff386212eadd75237057816adf9f60",
+            "sha-384:0e16f1e022a59aa7c791a614709e2ef6264b66ae8524c897374bcb3a636274128c774f0a83d9c2e8132d5b832d0528b3",
             include_bytes!("../schemas/signed/bson_schema.validated.document"),
         )),
     },
     BuiltInSchema {
         name: "organization_registration",
-        hash: "sha-384:04656a97d8ce23bfcb7ec1087ab956c5f034a485781e4d918344d7c337f17cd3451e46214ba438fd0c638658b0efa63d",
+        hash: "sha-384:c0ed075b2bcf23681d2a473d4122077d71f7696cdcd5cea57dc2db77616b606206263d5bb9b2cae0a093c6b2252793c2",
         schema: ROOT_HASH,
         document: include_bytes!("../schemas/signed/organization_registration.document"),
         validated: Some((
-            "sha-384:94f992bf9c18e4a31f9a503c9f3e5c203add00973b5c99639e559db4b7b3d57d6da62fe6f8a01fc60d0415f8b60dac04",
+            "sha-384:4fa30117c52a01b59adc0af2760677b2ab3f42d2341843f6351531438409022ea6fc6ea64d61972d6cf0d91d0f6ca606",
             include_bytes!("../schemas/signed/organization_registration.validated.document"),
         )),
     },
     BuiltInSchema {
         name: "suborganization_approval",
-        hash: "sha-384:921bd1a190e9a33e195aa0f8040965b6fcd4934b55ba823989e98c500aaba749e334fd624ef864f2a716be195adf0df8",
+        hash: "sha-384:2784f315e79c377b5ab76c6dba0949d6393f0b3bd59fb20d543052ed0dbdff34b6a54ad59f9dd0c3c6b72563afd81b68",
         schema: ROOT_HASH,
         document: include_bytes!("../schemas/signed/suborganization_approval.document"),
         validated: Some((
-            "sha-384:edb66802fab1707f22ea3050c26e63069db5963e7c9b91a21e6ef66057bdb813065167b5cc82c405c41f5a3972ac9184",
+            "sha-384:33ed8ee6a40e52bbf77520820a78ece0afe0c17e7836d21947666a800bbdd5e4cba60b9714ffb726c0dab528af18424d",
             include_bytes!("../schemas/signed/suborganization_approval.validated.document"),
         )),
     },
     BuiltInSchema {
         name: "suborganization_withdrawal",
-        hash: "sha-384:388bafca7706f17abe9f1a278308836fca8fa4542eade39d04ae1f27e379310ed67f62212017f0c900c091014d8ce1eb",
+        hash: "sha-384:1200350658b4845fe674ac6d241430d1df405e7aa2c22d15a5b91dad5e155cd458279ddcc97510f1af59969e6bc4acd7",
         schema: ROOT_HASH,
         document: include_bytes!("../schemas/signed/suborganization_withdrawal.document"),
         validated: Some((
-            "sha-384:a3c3ad2e49ebe92556fb405818655bcb39b8228b8d22f8ffc0ae4d54269edcca6e6bd955b57152984a517c88fc8aba85",
+            "sha-384:4fad38d31003852235161f265ce21f981ed11849baf11789634082fe56a72d701533b169020f8d4e365b1327b86e7958",
             include_bytes!("../schemas/signed/suborganization_withdrawal.validated.document"),
         )),
     },
     BuiltInSchema {
         name: "account_registration",
-        hash: "sha-384:90fe6b670935beeb0e52e5a381ce96bb07eeda27e9918235bd31cd7fa5537e21532e89c37be626c1e60d205201e0754e",
+        hash: "sha-384:91293835dac32642aa9a0cdca32eec0d5c51da584a5047bcf1c75da91b0027fd5554d5d1f2cb9e5f8e56ffd58f0183f6",
         schema: ROOT_HASH,
         document: include_bytes!("../schemas/signed/account_registration.document"),
         validated: Some((
-            "sha-384:d23ecfb6831832fb9d26c6823d1be79f5a3952d74afb4879d96d3cf7ecd344d1012f50725ee49ef685286e7e3dec5773",
+            "sha-384:7a44067f37213054f69a7c5c740d273b61534231af296504d54d405f92b6c446e003fb34e4dae9ec5b1fc48627219123",
             include_bytes!("../schemas/signed/account_registration.validated.document"),
         )),
     },
     BuiltInSchema {
         name: "key_change",
-        hash: "sha-384:302e2bee70caef2a050b4e75f56d6863aba7580e7ec1eaec05182fdc371a877713431fcee5d6d6c8dc7efd8123b23b84",
+        hash: "sha-384:5b081233aefe7040a9d6c73f7e307d12fbae19cef774d27b56c99caa20f79be76a4ecba0165f4fc1ac4de54cf1fa01b6",
         schema: ROOT_HASH,
         document: include_bytes!("../schemas/signed/key_change.document"),
         validated: Some((
-            "sha-384:d2f46f939ae7ac0f1959b5e3d4142786b8a312a66c5eb934b428e043b236c15847ccb01405454a78147ab13ff73951e4",
+            "sha-384:29ff2923886298c28d7ea6ca37f72de1290c1c82845c6e43d75a729e512e8f537ee0f2efbcd7ed142078fd23f1c846bc",
             include_bytes!("../schemas/signed/key_change.validated.document"),
         )),
     },
     BuiltInSchema {
         name: "recovery_key_change",
-        hash: "sha-384:497c29bde7dd700b372b796e4dd86a523ddea45872941664cb1a279f0afbd227b0bc7193621eb8f3f73fc36b09626bdd",
+        hash: "sha-384:46b3d7e67bae124bb1f73ec28c11f13e3a3765eb2c55675467f0c25a92248a9c98d10ae9e763cbad669a5005afd9c8f4",
         schema: ROOT_HASH,
         document: include_bytes!("../schemas/signed/recovery_key_change.document"),
         validated: Some((
-            "sha-384:af8e95482e760c0a085445cc25d04e64c5e56c3de6dc6896703b1a9c3e1c1d45f2f1fe9985e9abf735713db89d759791",
+            "sha-384:83cbff6a0f0983eaa868ca6a6a9fdd9b9ff2ac2bcf3dd80b4e3d20f11e36f97ce07e5d99fc634942539dcde13be480bf",
             include_bytes!("../schemas/signed/recovery_key_change.validated.document"),
         )),
     },
     BuiltInSchema {
         name: "receipt",
-        hash: "sha-384:3280069a97b2cf147299bb7d5893aac61b6d965483efc7d927e0b4b15c2d5910fb3353aa8f309b59726988adc97b0193",
+        hash: "sha-384:a076ff88a66844da9cc4adb3453fae64726c8d5cebff24b59a18e8776b328292742a52c517c32cacef4ca427a697ffa1",
         schema: ROOT_HASH,
         document: include_bytes!("../schemas/signed/receipt.document"),
         validated: Some((
-            "sha-384:a630056dfa0bdfbf6d9ba6267ad8c1595e5ffd5a02fc741bf8012ae576ca462fb84dc52969ec10e7aee2c5e04cd593c7",
+            "sha-384:2967c999b8658c2f85b462dccd8d56a9ef58377d0dfd0efa765e48aa23d655e7e448834b16cba1cfd3600fc70b6a7d80",
             include_bytes!("../schemas/signed/receipt.validated.document"),
         )),
     },

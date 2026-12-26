@@ -10,6 +10,7 @@ use crate::Error;
 
 /// What a supported signature algorithm may be used for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum AlgorithmStatus {
     /// May be used to create and to verify signatures.
     Active,

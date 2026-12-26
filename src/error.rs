@@ -3,7 +3,7 @@
 use std::fmt;
 
 use crate::records::InvalidationReason;
-use crate::{RecordType, SchemaReference};
+use crate::{PrincipalId, RecordType, SchemaReference};
 
 /// Reasons that an operation in this library can fail.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,7 +82,13 @@ pub enum Error {
     },
     /// The signature was not made for this content by the holder of this key.
     InvalidSignature,
-    /// The cryptography library could not create a key or a signature.
+    /// The key store has no active key for the principal.
+    NoSigningKey(PrincipalId),
+    /// A key store or signer failed, for the reason given.
+    KeyStoreFailure(String),
+    /// The bytes are not a private key for the algorithm.
+    MalformedPrivateKey,
+    /// The cryptography library could not create or save a key, or create a signature.
     CryptographyFailure,
 }
 
@@ -144,6 +150,9 @@ impl fmt::Display for Error {
                 write!(f, "expected {expected} bytes but found {actual}")
             }
             Self::InvalidSignature => write!(f, "invalid signature"),
+            Self::NoSigningKey(id) => write!(f, "the key store has no active key for {id}"),
+            Self::KeyStoreFailure(reason) => write!(f, "the key store failed: {reason}"),
+            Self::MalformedPrivateKey => write!(f, "malformed private key"),
             Self::CryptographyFailure => write!(f, "the cryptography library reported a failure"),
         }
     }

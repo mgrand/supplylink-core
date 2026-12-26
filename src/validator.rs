@@ -1,8 +1,10 @@
 //! The schema validator role, which decides whether schemas are safe to use.
 
+use std::sync::Arc;
+
 use crate::records::{Record, ValidatedSchema};
 use crate::schema::validator_id;
-use crate::{Document, Error, Registry, SigningKey, Timestamp};
+use crate::{Document, Error, KeyStore, Registry, Timestamp};
 
 /// A schema validator.
 ///
@@ -10,13 +12,13 @@ use crate::{Document, Error, Registry, SigningKey, Timestamp};
 /// document and, if it is valid, produces a `validated_schema` document that is signed by
 /// `schemas@supply-link`. Other documents refer to that.
 pub struct SchemaValidator {
-    key: SigningKey,
+    keys: Arc<dyn KeyStore>,
 }
 
 impl SchemaValidator {
-    /// Creates a validator with the key of `schemas@supply-link`.
-    pub fn new(key: SigningKey) -> Self {
-        Self { key }
+    /// Creates a validator. The key store must have an active key of `schemas@supply-link`.
+    pub fn new(keys: Arc<dyn KeyStore>) -> Self {
+        Self { keys }
     }
 
     /// Checks a schema document and produces a `validated_schema` document for it.
@@ -37,6 +39,8 @@ impl SchemaValidator {
             name,
             version,
         };
-        record.sign(&validator_id(), now, &self.key)
+        let id = validator_id();
+        let signer = registry.find_signer(&*self.keys, &id)?;
+        record.sign(&id, now, &*signer)
     }
 }

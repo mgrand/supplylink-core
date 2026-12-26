@@ -91,6 +91,7 @@ impl FromStr for RecordType {
 
 /// The value of a document's `schema` field.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum SchemaReference {
     /// The document is the schema for schemas. Only one such document is valid.
     Root,
@@ -140,6 +141,7 @@ pub(crate) fn validator_id() -> PrincipalId {
 /// The result of checking a document against its schema.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[must_use]
+#[non_exhaustive]
 pub enum SchemaCheck {
     /// The data conforms to the schema.
     Conforms,
@@ -402,7 +404,7 @@ mod tests {
             schema: SchemaReference::Hash(schema.clone()),
             data_format: format,
         };
-        Document::sign(metadata, data, &KEY).unwrap()
+        Document::sign(metadata, data, &*KEY).unwrap()
     }
 
     fn schema_document(signer: &str, data: &Value) -> Document {
@@ -449,7 +451,7 @@ mod tests {
             name,
             version,
         };
-        let validated = record.sign(&validator_id(), schema.timestamp(), &KEY)?;
+        let validated = record.sign(&validator_id(), schema.timestamp(), &*KEY)?;
         set.add(&validated, schema)?;
         Ok(validated.hash())
     }
@@ -537,7 +539,7 @@ mod tests {
 
         let hash = validate_and_add(&mut set, &schema).unwrap();
         assert_eq!(set.check(&product(&hash, good)), Ok(SchemaCheck::Conforms));
-        for data in ["{}", r#"{"sku":"abc"}"#, "[]"] {
+        for data in ["{}", r#"{"sku":"abc"}"#, r#"{"sku":[]}"#] {
             let result = set.check(&product(&hash, data));
             assert!(matches!(result, Err(Error::SchemaViolation(_))));
         }
@@ -648,7 +650,7 @@ mod tests {
         };
         let sign = |record: &ValidatedSchema, signer: &str| {
             record
-                .sign(&signer.parse().unwrap(), schema.timestamp(), &KEY)
+                .sign(&signer.parse().unwrap(), schema.timestamp(), &*KEY)
                 .unwrap()
         };
         let by_stranger = sign(&record, "admin@a");

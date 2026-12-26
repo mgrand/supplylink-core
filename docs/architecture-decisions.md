@@ -699,6 +699,132 @@ This is how supply chains for tangible goods have always worked.
   the goods match them. For example, it cannot detect that a genuine label was copied onto
   other goods.
 
+## 31. Only document format version 1.0 is supported
+
+* **Date:** 2026-12-26
+* **Status:** Accepted
+
+### Decision
+* A document whose envelope has any `version` other than `"1.0"` is rejected as having an
+  unsupported version. This is checked before the fields that are specific to version 1.0.
+* Nothing is assumed about which versions will exist in the future or what they will be
+  called. If another version is supported later, its envelope will be processed by logic
+  that is specific to that version.
+
+### Reason
+A document that is valid in another version should not be reported as damaged.
+
+## 32. Key stores and signers are supplied to the library
+
+* **Date:** 2026-12-26
+* **Status:** Accepted
+
+### Decision
+* The core library finds the keys it signs with by using a `KeyStore` trait, which its
+  consumers implement. A key store finds a key by the hash of its public key, and creates
+  new keys.
+* A key store does not give private keys to the library. It gives an implementation of a
+  `Signer` trait, which can only provide its public key and sign.
+* To sign on behalf of a principal, the library uses a key that is registered to it,
+  active and in the key store.
+* The library checks every new signature on a document before returning the document.
+* The library can convert its own software keys to and from the PKCS#8 format. The result
+  is not encrypted. Protecting it is the responsibility of the key store.
+* The library includes a key store that keeps keys only in memory, for tests and
+  development.
+
+### Reason
+Secure hardware can sign with a private key but does not reveal it, so a trait that
+returned private keys could not support it. How keys are best stored differs between
+phones, personal computers and servers.
+
+### Consequences
+* Notaries and schema validators use a new key as soon as its registration takes effect,
+  if the key is in their key store.
+* The library never finds a recovery key by itself, because recovery keys are meant to be
+  kept offline.
+
+## 33. The hash of a public key covers its algorithm name
+
+* **Date:** 2026-12-26
+* **Status:** Accepted
+
+### Decision
+The hash that refers to a public key is calculated over the name of the key's algorithm, a
+`:` and the raw bytes of the key, as in `ml-dsa-65:<key bytes>`.
+
+### Reason
+Two future algorithms could have keys of the same length. The hash then still identifies a
+key for one algorithm, without relying on other checks.
+
+## 34. JSON data is an object without repeated field names
+
+* **Date:** 2026-12-26
+* **Status:** Accepted
+
+### Decision
+* JSON data in a document must be a JSON object. Other JSON values, such as `42` or
+  `[1, 2]`, are rejected.
+* No object in the data, at any depth, may contain the same field name twice.
+
+### Reason
+BSON data is always a set of named fields, so both formats now follow the same rule. Named
+fields explain themselves and allow a record type to gain fields later.
+
+Programs disagree about which value counts when a field name is repeated, so two people
+could read different values from the same signed document.
+
+### Consequences
+* A list must be given a name, as in `{"items": [1, 2]}`.
+
+## 35. BSON data must be completely well formed
+
+* **Date:** 2026-12-26
+* **Status:** Accepted
+
+### Decision
+* All of the BSON data in a document is checked when the document is signed or read. The
+  document is rejected if any value is malformed, at any depth.
+* As with JSON (decision 34), no object may contain the same field name twice.
+* BSON stores the position of each array item as its name. These positions must be
+  correct.
+* Objects and arrays may be nested at most 128 levels deep.
+* The `bson` crate reads BSON values. It is used only through supply-link's own module,
+  so that it can be replaced.
+
+### Reason
+Damaged or ambiguous data should be found before it is signed, not when another program
+tries to read it.
+
+### Consequences
+* This does not check BSON data against its schema.
+
+## 36. Letters in IDs must be lowercase ASCII for now
+
+* **Date:** 2026-12-26
+* **Status:** Accepted
+
+### Decision
+* All letters in an ID must be lowercase ASCII, which means `a` to `z`. An ID with any
+  other letter is rejected, not converted.
+* This is expected to be relaxed in the future, in ways that are not known yet.
+* An account name (the part before the `@`) has at most 63 characters. It is one or more
+  parts separated by `.`. Each part has letters, digits, `_` and `-`, and starts and ends
+  with a letter or digit.
+* An organization name (the part after the `@`) has at most 253 characters. It is one or
+  more parts separated by `.`. Each part has at most 63 letters, digits and `-`, starts and
+  ends with a letter or digit, and does not start with `xn--`, which stands for non-ASCII
+  characters in DNS names.
+
+### Reason
+It is easier to allow more later than to allow less. With only one form of each letter,
+IDs can be compared exactly, and two IDs cannot differ only in letter case or in the way
+that an accented letter is stored.
+
+### Consequences
+* Consumers must not assume that IDs will always have this form. See
+  `consumer-guidance.md`.
+
 ## Open Questions
 These have not been decided. Each will become a numbered entry when it is.
 
@@ -707,12 +833,7 @@ These have not been decided. Each will become a numbered entry when it is.
 * Who checks evidence, how is the result recorded, and does it expire?
 * What may an administrator do, and what control does an organization keep over its
   suborganizations?
-* How are private keys stored?
 * Which other account names are reserved?
-* Which email address syntax is accepted, and how are IDs compared (letter case,
-  international characters)? For now, only lowercase letters, digits and a few
-  punctuation characters are allowed, because it is easier to allow more later than to
-  allow less.
 * What happens to receipts that a notary issued after its key was compromised?
 * What happens to a suborganization's existing documents when approval is withdrawn? For
   now, only documents with a receipt from before the withdrawal remain valid.

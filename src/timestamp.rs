@@ -13,6 +13,12 @@ use crate::Error;
 /// The accepted forms are `YYYY-MM-DDThh:mm:ss`, optionally followed by a `.` and any
 /// number of digits, and then a required timezone, which is `Z` or `±hh:mm`. Examples
 /// are `2026-12-25T14:30:00Z` and `2026-12-25T09:30:00.125-05:00`.
+///
+/// Two timestamps are equal (`==`) only if their text is exactly the same, because the
+/// text is part of the signed bytes of a document. Use [`Timestamp::is_same_instant`] to
+/// find out whether they stand for the same moment, and [`Timestamp::unix_nanoseconds`] to
+/// find out which is earlier. There is no `<` or `>`, because they would not agree with
+/// `==`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Timestamp {
     text: String,
@@ -34,7 +40,13 @@ impl Timestamp {
         &self.text
     }
 
-    /// Nanoseconds since the start of 1970 in UTC. Use this to compare timestamps,
+    /// Whether two timestamps stand for the same moment, even if they are written
+    /// differently. Any difference of less than a nanosecond is ignored.
+    pub fn is_same_instant(&self, other: &Self) -> bool {
+        self.unix_nanoseconds() == other.unix_nanoseconds()
+    }
+
+    /// Nanoseconds since the start of 1970 in UTC. Use this to put timestamps in order,
     /// which may have different timezones. Any finer precision is dropped.
     pub fn unix_nanoseconds(&self) -> i128 {
         self.instant.unix_timestamp_nanos()
@@ -147,6 +159,18 @@ mod tests {
             nanoseconds("2026-12-25T14:30:00Z"),
             nanoseconds("2026-12-25T09:30:00-05:00")
         );
+    }
+
+    #[test]
+    fn same_instant_written_differently_is_not_equal() {
+        let parse = |text: &str| text.parse::<Timestamp>().unwrap();
+        let time = parse("2026-12-25T14:30:00Z");
+        for text in ["2026-12-25T09:30:00-05:00", "2026-12-25T14:30:00.0Z"] {
+            assert!(time.is_same_instant(&parse(text)), "{text}");
+            assert_ne!(time, parse(text));
+        }
+        assert_eq!(time, parse("2026-12-25T14:30:00Z"));
+        assert!(!time.is_same_instant(&parse("2026-12-25T14:30:00-05:00")));
     }
 
     #[test]

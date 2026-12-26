@@ -34,3 +34,30 @@ features of the core library will include:
 * Registering Businesses and other principals.
 * Advertising the public signature verification keys for principals.
 * Managing trust scores for principals and products.
+
+## Current Status
+The core library is at an early stage and is not ready for production use. Its document
+format and interfaces may still change.
+
+These parts work today:
+* Signed JSON and BSON documents, using quantum-resistant ML-DSA-65 signatures and SHA-384
+  hashes.
+* Registering organizations, suborganizations and other principals, including replacing and
+  invalidating their keys.
+* A single notary, which gives evidence of when documents were received and settles
+  competing registrations.
+* Record types defined by schemas, and the validation of those schemas. BSON data is not
+  checked against its schema yet.
+
+These parts have not been started: the distributed hash map, reputation ratings, trust
+scores and Merkle trees.
+
+To learn more, see:
+* [`docs/architecture-decisions.md`](docs/architecture-decisions.md) for the design and the
+  reasons for it.
+* [`docs/registration-records.md`](docs/registration-records.md) for the registration
+  records.
+* [`docs/consumer-guidance.md`](docs/consumer-guidance.md) for advice to authors of software
+  that uses the library.
+
+To run the tests, install Rust and a C compiler, then run `cargo test`.

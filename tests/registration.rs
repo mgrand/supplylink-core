@@ -6,12 +6,12 @@ use std::sync::Arc;
 
 use common::*;
 use supply_link_core::records::{
-    AccountRegistration, Confirmation, InvalidationReason, KeyChange, OrganizationRegistration,
-    Receipt, Record, RecoveryKeyChange, SuborganizationWithdrawal,
+    AccountRegistration, Confirmation, Invalidation, InvalidationReason, KeyChange, KeyRecord,
+    OrganizationRegistration, Receipt, Record, RecoveryKeyChange, SuborganizationWithdrawal,
 };
 use supply_link_core::{
-    Document, Error, KeyStatus, KnownRegistrations, Notary, Outcome, PublicSuffixes, Registry,
-    SchemaCheck, SchemaValidator,
+    Document, Error, KeyStatus, KeyStore, KnownRegistrations, MemoryKeyStore, Notary, Outcome,
+    PrincipalId, PublicSuffixes, Registry, SchemaCheck, SchemaValidator, SignatureAlgorithm,
 };
 
 use InvalidationReason::{Compromised, Retired};
@@ -403,7 +403,7 @@ fn suborganization_of_notary_can_register_notaries() {
     // The new notary continues the chain.
     let mut second = Notary::new(
         id("first@east.notary"),
-        notary_key,
+        store([notary_key]),
         network.registry().clone(),
     );
     let jane = Owner::new("janesbakery");
@@ -498,11 +498,11 @@ fn schemas_must_be_validated() {
     // Only the registered schema validator can vouch for a schema.
     let schema = schema_document("admin@janesbakery", &jane.admin, CAKE_SCHEMA);
     let imposter = Validation {
-        validator: SchemaValidator::new(new_key()),
+        validator: SchemaValidator::new(store([new_key()])),
     };
     assert_eq!(
         imposter.publish(&schema, &mut node),
-        Err(Error::UnknownSigner)
+        Err(Error::NoSigningKey(id("schemas@supply-link")))
     );
 
     let reference = validation.publish(&schema, &mut node).unwrap();
@@ -511,6 +511,50 @@ fn schemas_must_be_validated() {
     assert_eq!(good, Ok(SchemaCheck::Conforms));
     let bad = node.check_document(&cake("{}"));
     assert!(matches!(bad, Err(Error::SchemaViolation(_))));
+}
+
+#[test]
+fn library_finds_the_active_key_of_a_principal() {
+    let mut network = Network::new();
+    let jane = network.join("janesbakery", 1);
+    let keys = MemoryKeyStore::new();
+    let (first, second) = (
+        keys.generate(SignatureAlgorithm::MlDsa65).unwrap(),
+        keys.generate(SignatureAlgorithm::MlDsa65).unwrap(),
+    );
+    let orders = id("orders@janesbakery");
+    let find = |network: &Network, id: &PrincipalId| {
+        let signer = network.registry().find_signer(&keys, id)?;
+        Ok(signer.public_key())
+    };
+    assert_eq!(find(&network, &orders), Err(Error::UnknownSigner));
+
+    let account = AccountRegistration {
+        id: orders.clone(),
+        key: KeyRecord::new(&first.public_key()),
+        previous: network.last(&jane),
+    };
+    network
+        .register(&jane.sign(&account, &jane.admin), 2)
+        .unwrap();
+    assert_eq!(find(&network, &orders), Ok(first.public_key()));
+
+    // After the key is replaced, the library uses the new one.
+    network
+        .change_keys(&jane, &jane.admin, 3, |c| {
+            c.id = orders.clone();
+            c.add = vec![KeyRecord::new(&second.public_key())];
+            c.invalidate = vec![Invalidation {
+                key: first.public_key().fingerprint(),
+                status: Retired,
+                since: None,
+            }];
+        })
+        .unwrap();
+    assert_eq!(find(&network, &orders), Ok(second.public_key()));
+
+    let admin = jane.admin_id();
+    assert_eq!(find(&network, &admin), Err(Error::NoSigningKey(admin)));
 }
 
 #[test]
@@ -532,7 +576,7 @@ fn schema_validators_can_have_separate_keys() {
     network.register(&change, 2).unwrap();
 
     let second = Validation {
-        validator: SchemaValidator::new(second_key),
+        validator: SchemaValidator::new(store([second_key])),
     };
     for (validation, name) in [(&first, "cake"), (&second, "bread")] {
         let data = format!(r#"{{"name":"{name}","version":1,"schema":{{}}}}"#);

@@ -34,11 +34,15 @@ use std::ops::Range;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use serde::de::IgnoredAny;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::schema::{RecordType, SchemaReference, is_root_schema};
-use crate::{ContentHash, Error, PrincipalId, PublicKey, Signature, SigningKey, Timestamp};
+use crate::signing::check_active;
+use crate::strict_bson::is_strict_document;
+use crate::strict_json::is_strict_object;
+use crate::{ContentHash, Error, PrincipalId, PublicKey, Signature, Signer, Timestamp};
 
 const DOCUMENT_TYPE: &str = "supply-link";
 const VERSION: &str = "1.0";
@@ -48,9 +52,9 @@ const SEPARATOR: u8 = b'.';
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum DataFormat {
-    /// JSON text.
+    /// JSON text. It must be an object, and no object in it may repeat a field name.
     Json,
-    /// A binary BSON document.
+    /// A binary BSON document. No object in it may repeat a field name.
     Bson,
 }
 
@@ -70,17 +74,11 @@ impl DataFormat {
         }
     }
 
-    /// Checks that JSON is well formed, or that BSON has the right length and ending.
-    /// The elements inside BSON are not checked.
+    /// Checks that the data is a well-formed object without repeated field names.
     fn check(self, data: &[u8]) -> Result<(), Error> {
         let valid = match self {
-            Self::Json => serde_json::from_slice::<IgnoredAny>(data).is_ok(),
-            Self::Bson => {
-                data.len() >= 5
-                    && data.last() == Some(&0)
-                    && data.first_chunk().map(|n| i32::from_le_bytes(*n))
-                        == i32::try_from(data.len()).ok()
-            }
+            Self::Json => is_strict_object(data),
+            Self::Bson => is_strict_document(data),
         };
         if valid {
             Ok(())
@@ -92,7 +90,15 @@ impl DataFormat {
     }
 }
 
-/// The metadata at the start of a document. Fields that are not listed here are
+/// The fields that are checked before the rest of the envelope is read.
+#[derive(Deserialize)]
+struct EnvelopeHeader {
+    #[serde(rename = "type")]
+    document_type: String,
+    version: Value,
+}
+
+/// The metadata at the start of a version 1.0 document. Fields that are not listed here are
 /// ignored when a document is read, but are still covered by its signature and hash.
 #[derive(Serialize, Deserialize)]
 struct Envelope {
@@ -136,9 +142,14 @@ pub struct Document {
 impl Document {
     /// Creates a document by signing some data on behalf of a principal. This does not
     /// check the data against its schema.
-    pub fn sign(metadata: Metadata, data: &[u8], key: &SigningKey) -> Result<Self, Error> {
+    ///
+    /// It is an error if the signer produces a signature that is not valid, which could
+    /// happen if it is a faulty device.
+    pub fn sign(metadata: Metadata, data: &[u8], signer: &dyn Signer) -> Result<Self, Error> {
         metadata.data_format.check(data)?;
-        let fingerprint = key.public_key().fingerprint();
+        let public_key = signer.public_key();
+        check_active(public_key.algorithm())?;
+        let fingerprint = public_key.fingerprint();
         let envelope = serde_json::to_vec(&Envelope {
             document_type: DOCUMENT_TYPE.to_owned(),
             version: VERSION.to_owned(),
@@ -157,11 +168,12 @@ impl Document {
         bytes.extend_from_slice(data);
         let data_end = bytes.len();
         bytes.push(SEPARATOR);
-        bytes.extend_from_slice(key.algorithm().name().as_bytes());
+        bytes.extend_from_slice(public_key.algorithm().name().as_bytes());
         bytes.push(b':');
 
         let signed_length = bytes.len();
-        let signature = key.sign(&bytes)?;
+        let signature = signer.sign(&bytes)?;
+        public_key.verify(&bytes, &signature)?;
         bytes.extend_from_slice(URL_SAFE_NO_PAD.encode(signature.as_bytes()).as_bytes());
         Ok(Self {
             bytes: bytes.into(),
@@ -176,13 +188,18 @@ impl Document {
     /// Reads a stored document. This checks its form but does **not** verify its
     /// signature, so nothing in it can be trusted until [`Document::verify`] succeeds.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
-        let (envelope, envelope_end) = read_envelope(bytes)?;
-        if envelope.document_type != DOCUMENT_TYPE {
+        let (header, _) = read_json_prefix::<EnvelopeHeader>(bytes)?;
+        if header.document_type != DOCUMENT_TYPE {
             return Err(Error::MalformedDocument("not a supply-link document"));
         }
-        if envelope.version != VERSION {
-            return Err(Error::UnsupportedDocumentVersion(envelope.version));
+        if header.version != VERSION {
+            let version = match header.version {
+                Value::String(version) => version,
+                other => other.to_string(),
+            };
+            return Err(Error::UnsupportedDocumentVersion(version));
         }
+        let (envelope, envelope_end) = read_json_prefix::<Envelope>(bytes)?;
         let metadata = Metadata {
             signer: envelope.signer.parse()?,
             timestamp: envelope.timestamp.parse()?,
@@ -204,8 +221,9 @@ impl Document {
             .rposition(|b| *b == SEPARATOR)
             .ok_or(Error::MalformedDocument("no '.' after the data"))?;
         let data = data_start..data_start + data_length;
-        metadata.data_format.check(&bytes[data.clone()])?;
 
+        // A stray '.' in a damaged signature makes part of it look like data. Reading the
+        // signature first gives the right error.
         let trailer_start = data.end + 1;
         let malformed_signature = Error::MalformedDocument("malformed signature");
         let (name, encoded) = std::str::from_utf8(&bytes[trailer_start..])
@@ -216,13 +234,15 @@ impl Document {
         let signature = URL_SAFE_NO_PAD
             .decode(encoded)
             .map_err(|_| malformed_signature)?;
+        let signature = Signature::from_bytes(algorithm, &signature)?;
+        metadata.data_format.check(&bytes[data.clone()])?;
         Ok(Self {
             bytes: bytes.into(),
             metadata,
             key,
             data,
             signed_length: trailer_start + name.len() + 1,
-            signature: Signature::from_bytes(algorithm, &signature)?,
+            signature,
         })
     }
 
@@ -232,7 +252,7 @@ impl Document {
     /// This does not check that `key` belongs to the principal named by
     /// [`Document::signer`].
     pub fn verify(&self, key: &PublicKey) -> Result<(), Error> {
-        if !self.key.matches(key.as_bytes()) {
+        if !key.has_fingerprint(&self.key) {
             return Err(Error::WrongKey);
         }
         key.verify(&self.bytes[..self.signed_length], &self.signature)
@@ -302,15 +322,16 @@ impl fmt::Debug for Document {
     }
 }
 
-/// Reads the envelope and returns it with the position where it ends.
-fn read_envelope(bytes: &[u8]) -> Result<(Envelope, usize), Error> {
+/// Reads the JSON object at the start of a document and returns it with the position where
+/// it ends.
+fn read_json_prefix<T: DeserializeOwned>(bytes: &[u8]) -> Result<(T, usize), Error> {
     let malformed = Error::MalformedDocument("malformed envelope");
     if bytes.first() != Some(&b'{') {
         return Err(malformed);
     }
     let mut values = serde_json::Deserializer::from_slice(bytes).into_iter();
     match values.next() {
-        Some(Ok(envelope)) => Ok((envelope, values.byte_offset())),
+        Some(Ok(value)) => Ok((value, values.byte_offset())),
         _ => Err(malformed),
     }
 }
@@ -319,6 +340,7 @@ fn read_envelope(bytes: &[u8]) -> Result<(Envelope, usize), Error> {
 mod tests {
     use super::*;
     use crate::SignatureAlgorithm::MlDsa65;
+    use crate::SigningKey;
 
     const DATA: &[u8] = br#"{"price": 1.50, "note":"a.b}."}"#;
     /// The BSON form of `{"a": 46}`. The value 46 is a `.` byte.
@@ -436,6 +458,64 @@ mod tests {
     }
 
     #[test]
+    fn invalid_signature_from_a_faulty_signer_is_detected() {
+        struct Faulty(SigningKey);
+        impl Signer for Faulty {
+            fn public_key(&self) -> PublicKey {
+                self.0.public_key()
+            }
+            fn sign(&self, _content: &[u8]) -> Result<Signature, Error> {
+                self.0.sign(b"something else")
+            }
+        }
+        let metadata = sign(DataFormat::Json, DATA, &key()).unwrap().metadata;
+        assert_eq!(
+            Document::sign(metadata, DATA, &Faulty(key())),
+            Err(Error::InvalidSignature)
+        );
+    }
+
+    #[test]
+    fn separator_in_a_damaged_signature_is_reported_correctly() {
+        let document = sign(DataFormat::Json, DATA, &key()).unwrap();
+        let read_with_separator_at = |position: usize| {
+            let mut bytes = document.as_bytes().to_vec();
+            bytes[position] = b'.';
+            Document::from_bytes(&bytes).unwrap_err()
+        };
+        let end = document.as_bytes().len();
+        for position in [
+            document.signed_length,
+            document.signed_length + 100,
+            end - 1,
+        ] {
+            assert_eq!(
+                read_with_separator_at(position),
+                Error::MalformedDocument("malformed signature")
+            );
+        }
+        // This leaves `dsa-65` as the name of the algorithm.
+        let name = document.signed_length - "ml-dsa-65:".len();
+        assert_eq!(
+            read_with_separator_at(name + 2),
+            Error::UnsupportedAlgorithm("dsa-65".to_owned())
+        );
+    }
+
+    #[test]
+    fn json_data_must_be_an_object_without_repeated_names() {
+        let key = key();
+        let error = Error::MalformedDocument("the data is not in the stated format");
+        for data in ["42", "[1]", r#"{"price":5,"price":500}"#] {
+            let signed = sign(DataFormat::Json, data.as_bytes(), &key);
+            assert_eq!(signed, Err(error.clone()));
+            let text = format!("{}.{data}.ml-dsa-65:", envelope(&key));
+            let read = Document::from_bytes(&sign_raw(&text, &key));
+            assert_eq!(read, Err(error.clone()));
+        }
+    }
+
+    #[test]
     fn extra_envelope_fields_are_accepted_and_signed() {
         let key = key();
         let envelope = envelope(&key).replace('}', r#","extra":"x"}"#);
@@ -475,7 +555,6 @@ mod tests {
         }
         for (old, new) in [
             (r#""supply-link""#, r#""Supply-Link""#),
-            (r#""1.0""#, "1.0"),
             (r#""JSON""#, r#""json""#),
             (r#""JSON""#, r#""XML""#),
             ("}", r#","version":"1.0"}"#),
@@ -492,6 +571,16 @@ mod tests {
                 Error::UnsupportedDocumentVersion(version.to_owned())
             );
         }
+        assert_eq!(
+            read(r#""1.0""#, "1.0"),
+            Error::UnsupportedDocumentVersion("1.0".to_owned())
+        );
+        // The version is reported even if the other fields are not those of version 1.0.
+        let other = r#"{"type":"supply-link","version":"other"}"#;
+        assert_eq!(
+            read_with_envelope(other, &key).unwrap_err(),
+            Error::UnsupportedDocumentVersion("other".to_owned())
+        );
         assert_eq!(read(".125-05:00", ""), Error::MalformedTimestamp);
         assert_eq!(read(SIGNER, "admin"), Error::MalformedPrincipalId);
         let key_hash = key.public_key().fingerprint().to_string();
