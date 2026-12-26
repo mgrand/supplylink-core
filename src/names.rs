@@ -1,6 +1,8 @@
 //! Which organization names can be registered.
 
 use std::collections::HashSet;
+use std::fmt;
+use std::sync::{Arc, LazyLock};
 
 use crate::{Error, OrganizationName};
 
@@ -9,15 +11,19 @@ use crate::{Error, OrganizationName};
 const BUILT_IN: &str = include_str!("../data/public_suffix_list.dat");
 
 /// The DNS suffixes under which the public can register names, such as `com` and `co.uk`.
-#[derive(Debug, Clone, Default)]
+///
+/// Copies share one list, so making them is cheap.
+#[derive(Clone, Default)]
 pub struct PublicSuffixes {
-    rules: HashSet<String>,
+    rules: Arc<HashSet<String>>,
 }
 
 impl PublicSuffixes {
-    /// The list that is embedded in the library.
+    /// The list that is embedded in the library. It is read the first time that it is
+    /// needed, and then kept.
     pub fn built_in() -> Self {
-        Self::parse(BUILT_IN)
+        static LIST: LazyLock<PublicSuffixes> = LazyLock::new(|| PublicSuffixes::parse(BUILT_IN));
+        LIST.clone()
     }
 
     /// Reads a list in the format used by <https://publicsuffix.org>.
@@ -28,7 +34,9 @@ impl PublicSuffixes {
             .filter(|rule| !rule.starts_with("//"))
             .map(str::to_owned)
             .collect();
-        Self { rules }
+        Self {
+            rules: Arc::new(rules),
+        }
     }
 
     /// Finds the parent of a name. The result is `None` if the name is that of an
@@ -62,6 +70,15 @@ impl PublicSuffixes {
                     || (i + 1 < count && self.rules.contains(&format!("*.{}", from(i + 1))))
             })
             .map_or(0, |i| count - i)
+    }
+}
+
+impl fmt::Debug for PublicSuffixes {
+    /// Gives only the number of rules, because there are thousands.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PublicSuffixes")
+            .field("rules", &self.rules.len())
+            .finish()
     }
 }
 
@@ -116,5 +133,18 @@ mod tests {
         for name in ["com", "co.uk", "github.io"] {
             assert_eq!(parent(name), Err(Error::NameNotAllowed), "{name}");
         }
+    }
+
+    #[test]
+    fn built_in_list_is_shared() {
+        let list = PublicSuffixes::built_in();
+        assert!(Arc::ptr_eq(&list.rules, &PublicSuffixes::built_in().rules));
+        assert!(Arc::ptr_eq(&list.rules, &list.clone().rules));
+    }
+
+    #[test]
+    fn debug_output_is_short() {
+        let list = PublicSuffixes::parse("com\nco.uk");
+        assert_eq!(format!("{list:?}"), "PublicSuffixes { rules: 2 }");
     }
 }

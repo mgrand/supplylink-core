@@ -79,8 +79,11 @@ or `schemas@supply-link` must not have more than one active key pair.
 | `id` | Yes | The identity whose key pairs change |
 | `add` | No | List of new public keys |
 | `invalidate` | No | List of objects with `key` (hash), `status` (`retired` or `compromised`) and, for a compromised key, `since` (when the compromise may have begun) |
-| `invalidate_all` | No | `retired` or `compromised`. Invalidates every earlier key pair of the identity. Allowed only with the recovery key. |
+| `invalidate_all` | No | `retired` or `compromised`. Allowed only with the recovery key. `retired` applies to the identity's active key pairs. `compromised` applies to all its earlier key pairs, including those that are already invalidated, except any that `invalidate` lists as compromised in the same record. |
 | `previous` | Yes | The organization's previous record |
+
+A retired key pair can later be marked compromised, and the start of a compromise can be
+made earlier. Neither can be reversed, and the start cannot be made later.
 
 ## `recovery_key_change`
 

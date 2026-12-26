@@ -8,7 +8,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::schema::built_in_schema;
+use crate::schema::{built_in_schema, check_built_in};
 use crate::{
     ContentHash, DataFormat, Document, Error, Metadata, OrganizationName, PrincipalId, PublicKey,
     RecordType, SchemaReference, Signer, Timestamp,
@@ -19,7 +19,8 @@ pub trait Record: Serialize + DeserializeOwned {
     /// The name of the record type.
     const TYPE: &'static str;
 
-    /// Creates a signed document that contains the record.
+    /// Creates a signed document that contains the record. It is an error if the record does
+    /// not conform to its schema, and then nothing is signed.
     fn sign(
         &self,
         signer: &PrincipalId,
@@ -35,6 +36,7 @@ pub trait Record: Serialize + DeserializeOwned {
             data_format: DataFormat::Json,
         };
         let data = serde_json::to_vec(self).expect("a record can always be written as JSON");
+        check_built_in(Self::TYPE, &data)?;
         Document::sign(metadata, &data, key)
     }
 
@@ -74,7 +76,7 @@ pub struct OrganizationRegistration {
     /// The name to register.
     pub organization: OrganizationName,
     /// The key that signed this record. It overrides all administrator keys.
-    pub recovery_key: KeyRecord,
+    pub recovery_key: RecoveryKeyRecord,
     /// The first administrator key.
     pub admin_key: KeyRecord,
     /// The parent's approval, which is required for a suborganization.
@@ -167,7 +169,7 @@ pub enum InvalidationReason {
 #[serde(deny_unknown_fields)]
 pub struct RecoveryKeyChange {
     /// The new recovery key.
-    pub recovery_key: KeyRecord,
+    pub recovery_key: RecoveryKeyRecord,
     /// The organization's previous record.
     pub previous: ContentHash,
 }
@@ -226,14 +228,14 @@ impl KeyRecord {
     pub fn new(key: &PublicKey) -> Self {
         Self {
             algorithm: key.algorithm().to_string(),
-            public_key: URL_SAFE_NO_PAD.encode(key.as_bytes()),
+            public_key: encode(key),
             label: None,
         }
     }
 
     /// Adds a label that helps people to recognize the key. Labels are public and cannot
-    /// be deleted, so whoever provides one must be aware that the world can see it.
-    /// Recovery keys cannot have labels.
+    /// be deleted, so whoever provides one must be aware that the world can see it. A
+    /// label has from 1 to 64 characters.
     pub fn with_public_label(mut self, label: &str) -> Self {
         self.label = Some(label.to_owned());
         self
@@ -246,11 +248,42 @@ impl KeyRecord {
 
     /// The public key.
     pub fn public_key(&self) -> Result<PublicKey, Error> {
-        let bytes = URL_SAFE_NO_PAD
-            .decode(&self.public_key)
-            .map_err(|_| Error::InvalidRecord("malformed public key"))?;
-        PublicKey::from_bytes(self.algorithm.parse()?, &bytes)
+        decode(&self.algorithm, &self.public_key)
     }
+}
+
+/// A public recovery key in a record. Unlike other keys, it cannot have a label.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecoveryKeyRecord {
+    algorithm: String,
+    public_key: String,
+}
+
+impl RecoveryKeyRecord {
+    /// Describes a public key.
+    pub fn new(key: &PublicKey) -> Self {
+        Self {
+            algorithm: key.algorithm().to_string(),
+            public_key: encode(key),
+        }
+    }
+
+    /// The public key.
+    pub fn public_key(&self) -> Result<PublicKey, Error> {
+        decode(&self.algorithm, &self.public_key)
+    }
+}
+
+fn encode(key: &PublicKey) -> String {
+    URL_SAFE_NO_PAD.encode(key.as_bytes())
+}
+
+fn decode(algorithm: &str, public_key: &str) -> Result<PublicKey, Error> {
+    let bytes = URL_SAFE_NO_PAD
+        .decode(public_key)
+        .map_err(|_| Error::InvalidRecord("malformed public key"))?;
+    PublicKey::from_bytes(algorithm.parse()?, &bytes)
 }
 
 /// Reads and writes types as JSON strings that have the same form as their text.

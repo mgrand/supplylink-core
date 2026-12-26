@@ -5,6 +5,7 @@
 //! same result. When records conflict, the first valid one in the chain takes effect.
 
 use std::collections::{HashMap, HashSet};
+use std::fmt;
 use std::sync::Arc;
 
 use crate::records::{
@@ -24,6 +25,25 @@ const RESERVED_NAMES: &[&str] = &[NOTARY, "supply-link"];
 /// Nanoseconds since the start of 1970 in UTC.
 type Time = i128;
 
+/// A place in the history chain. Places are ordered by time, and then by sequence number,
+/// because several receipts may have the same time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Position {
+    time: Time,
+    /// The number of the receipt, counting from 1.
+    sequence: u64,
+}
+
+impl Position {
+    /// Before everything in the chain.
+    const START: Self = Self::before_all_at(Time::MIN);
+
+    /// Before all the receipts that have this time.
+    const fn before_all_at(time: Time) -> Self {
+        Self { time, sequence: 0 }
+    }
+}
+
 /// The status of a key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -40,9 +60,8 @@ pub struct RegisteredKey {
     key: PublicKey,
     label: Option<String>,
     status: KeyStatus,
-    /// Documents that are shown to have existed before this time are valid. A key without
-    /// a limit is active.
-    valid_before: Option<Time>,
+    /// Documents that were received before this are valid. A key without a limit is active.
+    valid_before: Option<Position>,
 }
 
 impl RegisteredKey {
@@ -70,7 +89,7 @@ impl RegisteredKey {
         self.status
     }
 
-    fn invalidate(&mut self, reason: InvalidationReason, before: Time) {
+    fn invalidate(&mut self, reason: InvalidationReason, before: Position) {
         self.status = KeyStatus::Invalidated(reason);
         self.valid_before = Some(self.valid_before.map_or(before, |b| b.min(before)));
     }
@@ -82,20 +101,24 @@ struct Organization {
     /// The parent's approval, if this is a suborganization.
     approval: Option<ContentHash>,
     recovery_key: PublicKey,
+    /// Earlier recovery keys, which may not be used again.
+    old_recovery_keys: Vec<PublicKey>,
     accounts: HashMap<PrincipalId, Vec<RegisteredKey>>,
     last_record: ContentHash,
     /// All of the organization's records, including the last.
     records: HashSet<ContentHash>,
     /// When the parent withdrew its approval.
-    withdrawn: Option<Time>,
+    withdrawn: Option<Position>,
 }
 
 impl Organization {
+    /// Checks that the organization has never used a key for any purpose.
     fn check_new_key(&self, key: &PublicKey) -> Result<(), Error> {
-        let used =
-            *key == self.recovery_key || self.accounts.values().flatten().any(|k| k.key == *key);
+        let used = *key == self.recovery_key
+            || self.old_recovery_keys.contains(key)
+            || self.accounts.values().flatten().any(|k| k.key == *key);
         if used {
-            Err(Error::InvalidRecord("the key is already in use"))
+            Err(Error::InvalidRecord("the key has been used before"))
         } else {
             Ok(())
         }
@@ -112,7 +135,7 @@ struct Approval {
 
 /// The effect of a valid record.
 enum Change {
-    Register(OrganizationName, Organization),
+    Register(OrganizationName, Box<Organization>),
     Approve(Approval),
     Withdraw(ContentHash),
     SetKeys(PrincipalId, Vec<RegisteredKey>),
@@ -150,8 +173,8 @@ pub struct Registry {
     /// The records that took effect.
     applied: HashSet<ContentHash>,
     /// When each document was first received by a notary.
-    received: HashMap<ContentHash, Time>,
-    last_receipt: Option<(ContentHash, Time)>,
+    received: HashMap<ContentHash, Position>,
+    last_receipt: Option<(ContentHash, Position)>,
 }
 
 impl Registry {
@@ -177,8 +200,8 @@ impl Registry {
             last_receipt: None,
         };
         for document in [notary_registration, first_notary] {
-            let time = document.timestamp().unix_nanoseconds();
-            let change = registry.evaluate(document, time)?;
+            let now = Position::before_all_at(document.timestamp().unix_nanoseconds());
+            let change = registry.evaluate(document, now)?;
             let expected = match &change {
                 Change::Register(name, _) => name.as_str() == NOTARY,
                 Change::SetKeys(id, _) => {
@@ -189,7 +212,7 @@ impl Registry {
             if !expected {
                 return Err(Error::InvalidRecord("not the registration of a notary"));
             }
-            registry.commit(document, change, time);
+            registry.commit(document, change, now);
         }
         Ok(registry)
     }
@@ -201,15 +224,15 @@ impl Registry {
     /// has no effect.
     pub fn apply(&mut self, document: &Document, receipt: &Document) -> Result<Outcome, Error> {
         let details = self.check_receipt(document, receipt)?;
-        let time = details.received.unix_nanoseconds();
-        self.received.entry(document.hash()).or_insert(time);
-        self.last_receipt = Some((receipt.hash(), time));
+        let now = self.next_position(&details.received);
+        self.received.entry(document.hash()).or_insert(now);
+        self.last_receipt = Some((receipt.hash(), now));
         if details.confirms == Confirmation::Time {
             return Ok(Outcome::TimeRecorded);
         }
-        Ok(match self.evaluate(document, time) {
+        Ok(match self.evaluate(document, now) {
             Ok(change) => {
-                self.commit(document, change, time);
+                self.commit(document, change, now);
                 Outcome::Applied
             }
             Err(error) => Outcome::NoEffect(error),
@@ -218,7 +241,17 @@ impl Registry {
 
     /// Checks whether a record would take effect if it were next in the history chain.
     pub fn check_record(&self, record: &Document, received: &Timestamp) -> Result<(), Error> {
-        self.evaluate(record, received.unix_nanoseconds()).map(drop)
+        self.evaluate(record, self.next_position(received))
+            .map(drop)
+    }
+
+    /// The place that the next receipt will have in the history chain.
+    fn next_position(&self, received: &Timestamp) -> Position {
+        let last = self.last_receipt.as_ref().map_or(0, |(_, p)| p.sequence);
+        Position {
+            time: received.unix_nanoseconds(),
+            sequence: last + 1,
+        }
     }
 
     /// Checks that a document was signed by the principal that it names.
@@ -233,7 +266,7 @@ impl Registry {
         let key = self.find_key(document.signer(), document.key())?;
         document.verify(&key.key)?;
 
-        let existed_before = |limit: Time| self.received.get(&hash).is_some_and(|r| *r < limit);
+        let existed_before = |limit: Position| self.received.get(&hash).is_some_and(|r| *r < limit);
         if let Some(limit) = self.withdrawn(document.signer().organization())
             && !existed_before(limit)
         {
@@ -321,7 +354,7 @@ impl Registry {
     }
 
     /// When approval was withdrawn from an organization or any of its ancestors.
-    fn withdrawn(&self, name: &OrganizationName) -> Option<Time> {
+    fn withdrawn(&self, name: &OrganizationName) -> Option<Position> {
         let organization = self.organizations.get(name)?;
         let ancestor = organization.parent.as_ref().and_then(|p| self.withdrawn(p));
         organization.withdrawn.into_iter().chain(ancestor).min()
@@ -360,7 +393,7 @@ impl Registry {
     /// Checks that time does not go backward in the history chain.
     pub(crate) fn check_time(&self, received: &Timestamp) -> Result<(), Error> {
         match self.last_receipt {
-            Some((_, last)) if received.unix_nanoseconds() < last => {
+            Some((_, last)) if received.unix_nanoseconds() < last.time => {
                 Err(Error::InvalidRecord("earlier than the previous receipt"))
             }
             _ => Ok(()),
@@ -368,7 +401,7 @@ impl Registry {
     }
 
     /// Works out the effect that a record would have if it were next in the history chain.
-    fn evaluate(&self, document: &Document, time: Time) -> Result<Change, Error> {
+    fn evaluate(&self, document: &Document, now: Position) -> Result<Change, Error> {
         let _ = self.schemas.check(document)?;
         // Anyone can send a record again. An old recovery record must not take effect twice.
         if self.applied.contains(&document.hash()) {
@@ -379,7 +412,7 @@ impl Registry {
             SuborganizationApproval::TYPE => {
                 let record = SuborganizationApproval::read(document)?;
                 let parent = document.signer().organization();
-                self.check_admin_record(document, parent, &record.previous)?;
+                self.check_routine_record(document, parent, &record.previous)?;
                 if self.suffixes.parent(&record.organization)?.as_ref() != Some(parent) {
                     return Err(Error::NotAuthorized);
                 }
@@ -404,7 +437,7 @@ impl Registry {
             AccountRegistration::TYPE => {
                 let record = AccountRegistration::read(document)?;
                 let name = record.id.organization();
-                self.check_admin_record(document, name, &record.previous)?;
+                self.check_routine_record(document, name, &record.previous)?;
                 let organization = self.organization(name)?;
                 if organization.accounts.contains_key(&record.id) {
                     return Err(Error::NameTaken);
@@ -413,7 +446,7 @@ impl Registry {
                 organization.check_new_key(&key.key)?;
                 Ok(Change::SetKeys(record.id, vec![key]))
             }
-            KeyChange::TYPE => self.change_keys(document, time),
+            KeyChange::TYPE => self.change_keys(document, now),
             RecoveryKeyChange::TYPE => {
                 let record = RecoveryKeyChange::read(document)?;
                 let name = document.signer().organization();
@@ -466,6 +499,20 @@ impl Registry {
         }
     }
 
+    /// Like `check_admin_record`, but does not accept the recovery key, which is only for
+    /// taking back control of an organization.
+    fn check_routine_record(
+        &self,
+        document: &Document,
+        name: &OrganizationName,
+        previous: &ContentHash,
+    ) -> Result<(), Error> {
+        match self.check_admin_record(document, name, previous)? {
+            SignedWith::AdminKey => Ok(()),
+            SignedWith::RecoveryKey => Err(Error::NotAuthorized),
+        }
+    }
+
     fn register_organization(&self, document: &Document) -> Result<Change, Error> {
         let record = OrganizationRegistration::read(document)?;
         let name = record.organization;
@@ -505,6 +552,7 @@ impl Registry {
             parent,
             approval: record.parent_approval,
             recovery_key,
+            old_recovery_keys: Vec::new(),
             accounts: HashMap::new(),
             last_record: document.hash(),
             records: HashSet::new(),
@@ -513,10 +561,10 @@ impl Registry {
         let admin_key = RegisteredKey::new(&record.admin_key)?;
         organization.check_new_key(&admin_key.key)?;
         organization.accounts.insert(name.admin(), vec![admin_key]);
-        Ok(Change::Register(name, organization))
+        Ok(Change::Register(name, Box::new(organization)))
     }
 
-    fn change_keys(&self, document: &Document, time: Time) -> Result<Change, Error> {
+    fn change_keys(&self, document: &Document, now: Position) -> Result<Change, Error> {
         let record = KeyChange::read(document)?;
         let name = record.id.organization();
         let signed_with = self.check_admin_record(document, name, &record.previous)?;
@@ -536,39 +584,59 @@ impl Registry {
                 .iter_mut()
                 .find(|k| k.key.has_fingerprint(&invalidation.key))
                 .ok_or(Error::InvalidRecord("there is no such key"))?;
-            // A retired key may later be found to have been compromised, but not the reverse.
-            let allowed = match key.status {
-                KeyStatus::Active => true,
-                KeyStatus::Invalidated(old) => {
-                    old == InvalidationReason::Retired
-                        && invalidation.status == InvalidationReason::Compromised
-                }
-            };
-            if !allowed {
-                return Err(Error::InvalidRecord("the key is already invalidated"));
-            }
             let before = match (invalidation.status, &invalidation.since) {
-                (InvalidationReason::Retired, None) => time,
+                (InvalidationReason::Retired, None) => now,
                 (InvalidationReason::Retired, Some(_)) => {
                     return Err(Error::InvalidRecord("only a compromise has a start"));
                 }
                 (InvalidationReason::Compromised, Some(since)) => {
-                    since.unix_nanoseconds().min(time)
+                    Position::before_all_at(since.unix_nanoseconds()).min(now)
                 }
-                (InvalidationReason::Compromised, None) => Time::MIN,
+                (InvalidationReason::Compromised, None) => Position::START,
             };
+            // A retired key may later be found to have been compromised, and a compromise may
+            // be found to have started earlier. The reverse would let a thief protect
+            // documents that were signed with a stolen key.
+            let allowed = match (key.status, invalidation.status) {
+                (KeyStatus::Active, _)
+                | (
+                    KeyStatus::Invalidated(InvalidationReason::Retired),
+                    InvalidationReason::Compromised,
+                ) => true,
+                (
+                    KeyStatus::Invalidated(InvalidationReason::Compromised),
+                    InvalidationReason::Compromised,
+                ) => key.valid_before.is_some_and(|old| before < old),
+                (KeyStatus::Invalidated(_), InvalidationReason::Retired) => false,
+            };
+            if !allowed {
+                return Err(Error::InvalidRecord("the key is already invalidated"));
+            }
             key.invalidate(invalidation.status, before);
         }
         if let Some(reason) = record.invalidate_all {
             if signed_with != SignedWith::RecoveryKey {
                 return Err(Error::NotAuthorized);
             }
-            let before = match reason {
-                InvalidationReason::Retired => time,
-                InvalidationReason::Compromised => Time::MIN,
-            };
-            for key in keys.iter_mut().filter(|k| k.status == KeyStatus::Active) {
-                key.invalidate(reason, before);
+            match reason {
+                InvalidationReason::Retired => {
+                    for key in keys.iter_mut().filter(|k| k.status == KeyStatus::Active) {
+                        key.invalidate(reason, now);
+                    }
+                }
+                // This includes keys that were invalidated earlier, because a thief may have
+                // done that. Keys for which this record gives a start are not affected.
+                InvalidationReason::Compromised => {
+                    let has_own_start = |key: &RegisteredKey| {
+                        record.invalidate.iter().any(|i| {
+                            i.status == InvalidationReason::Compromised
+                                && key.key.has_fingerprint(&i.key)
+                        })
+                    };
+                    for key in keys.iter_mut().filter(|k| !has_own_start(k)) {
+                        key.invalidate(reason, Position::START);
+                    }
+                }
             }
         }
         for added in &record.add {
@@ -593,11 +661,11 @@ impl Registry {
     }
 
     /// Makes a change that was worked out by `evaluate`.
-    fn commit(&mut self, document: &Document, change: Change, time: Time) {
+    fn commit(&mut self, document: &Document, change: Change, now: Position) {
         let hash = document.hash();
         match change {
             Change::Register(name, organization) => {
-                self.organizations.insert(name, organization);
+                self.organizations.insert(name, *organization);
             }
             Change::Approve(approval) => {
                 self.approvals.insert(hash.clone(), approval);
@@ -609,7 +677,7 @@ impl Registry {
                 if let Some(organization) = self.organizations.get_mut(&entry.organization)
                     && organization.approval.as_ref() == Some(&approval)
                 {
-                    organization.withdrawn = Some(time);
+                    organization.withdrawn = Some(now);
                 }
             }
             Change::SetKeys(id, keys) => {
@@ -618,7 +686,9 @@ impl Registry {
             }
             Change::SetRecoveryKey(name, key) => {
                 let organization = self.organizations.get_mut(&name);
-                organization.expect("was checked").recovery_key = key;
+                let organization = organization.expect("was checked");
+                let old = std::mem::replace(&mut organization.recovery_key, key);
+                organization.old_recovery_keys.push(old);
             }
         }
         let organization = self.organizations.get_mut(document.signer().organization());
@@ -626,5 +696,15 @@ impl Registry {
         organization.last_record = hash.clone();
         organization.records.insert(hash.clone());
         self.applied.insert(hash);
+    }
+}
+
+impl fmt::Debug for Registry {
+    /// Gives only a summary, because a registry can be very large.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Registry")
+            .field("organizations", &self.organizations.len())
+            .field("last_receipt", &self.last_receipt())
+            .finish_non_exhaustive()
     }
 }

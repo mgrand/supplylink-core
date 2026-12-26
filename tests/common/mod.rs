@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use supply_link_core::records::{
     AccountRegistration, Invalidation, InvalidationReason, KeyChange, KeyRecord,
-    OrganizationRegistration, Record, SuborganizationApproval,
+    OrganizationRegistration, Record, RecoveryKeyRecord, SuborganizationApproval,
 };
 use supply_link_core::{
     ContentHash, DataFormat, Document, Error, KnownRegistrations, MemoryKeyStore, Metadata, Notary,
@@ -35,6 +35,10 @@ pub fn at(hour: u32) -> Timestamp {
 
 pub fn record(key: &SigningKey) -> KeyRecord {
     KeyRecord::new(&key.public_key())
+}
+
+pub fn recovery_record(key: &SigningKey) -> RecoveryKeyRecord {
+    RecoveryKeyRecord::new(&key.public_key())
 }
 
 pub fn key_hash(key: &SigningKey) -> ContentHash {
@@ -65,7 +69,7 @@ impl Owner {
         self.sign(
             &OrganizationRegistration {
                 organization: self.name.parse().unwrap(),
-                recovery_key: record(&self.recovery),
+                recovery_key: recovery_record(&self.recovery),
                 admin_key: record(&self.admin),
                 parent_approval,
             },

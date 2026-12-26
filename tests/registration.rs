@@ -7,7 +7,8 @@ use std::sync::Arc;
 use common::*;
 use supply_link_core::records::{
     AccountRegistration, Confirmation, Invalidation, InvalidationReason, KeyChange, KeyRecord,
-    OrganizationRegistration, Receipt, Record, RecoveryKeyChange, SuborganizationWithdrawal,
+    OrganizationRegistration, Receipt, Record, RecoveryKeyChange, SuborganizationApproval,
+    SuborganizationWithdrawal,
 };
 use supply_link_core::{
     Document, Error, KeyStatus, KeyStore, KnownRegistrations, MemoryKeyStore, Notary, Outcome,
@@ -40,6 +41,49 @@ fn another_node_reaches_the_same_result() {
 }
 
 #[test]
+fn debug_output_is_a_short_summary() {
+    let mut network = Network::new();
+    let registry = |network: &Network| format!("{:?}", network.registry());
+    assert_eq!(
+        registry(&network),
+        "Registry { organizations: 1, last_receipt: None, .. }"
+    );
+    let validation = network.start_validation();
+    let receipt = network.registry().last_receipt().unwrap().clone();
+    let expected = format!("Registry {{ organizations: 2, last_receipt: Some({receipt:?}), .. }}");
+    assert_eq!(registry(&network), expected);
+    assert_eq!(
+        format!("{:?}", network.notary),
+        format!(r#"Notary {{ id: "first@notary", registry: {expected}, .. }}"#)
+    );
+    assert_eq!(
+        format!("{:?}", validation.validator),
+        "SchemaValidator { .. }"
+    );
+}
+
+#[test]
+fn record_that_does_not_fit_its_schema_is_not_signed() {
+    let jane = Owner::new("janesbakery");
+    let sign = |label: &str| {
+        let registration = OrganizationRegistration {
+            organization: jane.name.parse().unwrap(),
+            recovery_key: recovery_record(&jane.recovery),
+            admin_key: record(&jane.admin).with_public_label(label),
+            parent_approval: None,
+        };
+        registration.sign(&jane.admin_id(), &at(0), &jane.recovery)
+    };
+    for label in ["A", "é".repeat(64).as_str()] {
+        assert!(sign(label).is_ok());
+    }
+    for label in ["", "A".repeat(65).as_str()] {
+        let message = sign(label).unwrap_err().to_string();
+        assert!(message.contains("/admin_key/label"), "{message}");
+    }
+}
+
+#[test]
 fn names_are_first_come_first_served() {
     let mut network = Network::new();
     network.join("janesbakery", 1);
@@ -68,30 +112,38 @@ fn registration_must_be_signed_with_the_recovery_key() {
     let jane = Owner::new("janesbakery");
     let registration = OrganizationRegistration {
         organization: "janesbakery".parse().unwrap(),
-        recovery_key: record(&jane.recovery),
+        recovery_key: recovery_record(&jane.recovery),
         admin_key: record(&jane.admin),
         parent_approval: None,
     };
-    let document = jane.sign(&registration, &jane.admin);
-    assert_eq!(network.register(&document, 1), Err(Error::WrongKey));
+    let signed = jane.sign(&registration, &jane.admin);
+    assert_eq!(network.register(&signed, 1), Err(Error::WrongKey));
 
     let same_key = OrganizationRegistration {
         admin_key: record(&jane.recovery),
         ..registration.clone()
     };
-    let document = jane.sign(&same_key, &jane.recovery);
+    let signed = jane.sign(&same_key, &jane.recovery);
     assert!(matches!(
-        network.register(&document, 1),
+        network.register(&signed, 1),
         Err(Error::InvalidRecord(_))
     ));
 
-    let labeled = OrganizationRegistration {
-        recovery_key: record(&jane.recovery).with_public_label("Safe"),
-        ..registration
-    };
-    let document = jane.sign(&labeled, &jane.recovery);
+    // Other software could make a record that this library would not sign.
+    let good = jane.sign(&registration, &jane.recovery);
+    let data = str::from_utf8(good.data()).unwrap();
+    let start = r#""recovery_key":{"#;
+    assert!(data.contains(start));
+    let labeled = data.replace(start, r#""recovery_key":{"label":"Safe","#);
+    let signed = document(
+        "admin@janesbakery",
+        &jane.recovery,
+        "organization_registration",
+        good.schema(),
+        &labeled,
+    );
     assert!(matches!(
-        network.register(&document, 1),
+        network.register(&signed, 1),
         Err(Error::SchemaViolation(_))
     ));
 }
@@ -268,6 +320,42 @@ fn compromised_key_is_valid_only_before_the_compromise() {
 }
 
 #[test]
+fn order_in_the_chain_decides_when_times_are_equal() {
+    // Everything after the registrations is received at the same time.
+    let mut network = Network::new();
+    let jane = network.join("janesbakery", 1);
+    let before = note("admin@janesbakery", &jane.admin);
+    let after = note("admin@janesbakery", &jane.admin);
+    network.record_time(&before, 2);
+    let change = |status, since| {
+        let old = invalidation(&jane.admin, status, since);
+        move |c: &mut KeyChange| {
+            c.add = vec![record(&new_key())];
+            c.invalidate = vec![old];
+        }
+    };
+
+    network
+        .change_keys(&jane, &jane.admin, 2, change(Retired, None))
+        .unwrap();
+    network.record_time(&after, 2);
+    assert_eq!(network.registry().check_signer(&before), Ok(()));
+    assert_eq!(
+        network.registry().check_signer(&after),
+        Err(Error::KeyInvalidated(Retired))
+    );
+
+    // The start of a compromise is a time, not a place in the chain.
+    network
+        .change_keys(&jane, &jane.recovery, 2, change(Compromised, Some(2)))
+        .unwrap();
+    assert_eq!(
+        network.registry().check_signer(&before),
+        Err(Error::KeyInvalidated(Compromised))
+    );
+}
+
+#[test]
 fn recovery_key_takes_control_back_from_a_thief() {
     let mut network = Network::new();
     let jane = network.join("janesbakery", 1);
@@ -280,7 +368,7 @@ fn recovery_key_takes_control_back_from_a_thief() {
         })
         .unwrap();
     let new_recovery = RecoveryKeyChange {
-        recovery_key: record(&new_key()),
+        recovery_key: recovery_record(&new_key()),
         previous: network.last(&jane),
     };
     let document = jane.sign(&new_recovery, &thief);
@@ -304,12 +392,138 @@ fn recovery_key_takes_control_back_from_a_thief() {
 }
 
 #[test]
+fn thief_cannot_protect_a_stolen_key_by_invalidating_it() {
+    // The thief retires the key, or says that the compromise has only just started. The
+    // owner corrects this either for all keys or for that one.
+    for thief_says in [(Retired, None), (Compromised, Some(4))] {
+        for owner_names_the_key in [false, true] {
+            let mut network = Network::new();
+            let jane = network.join("janesbakery", 1);
+            let stolen = new_key();
+            network
+                .change_keys(&jane, &jane.admin, 2, |c| c.add = vec![record(&stolen)])
+                .unwrap();
+            let false_document = note("admin@janesbakery", &stolen);
+            network.record_time(&false_document, 3);
+            network
+                .change_keys(&jane, &jane.admin, 4, |c| {
+                    c.invalidate = vec![invalidation(&stolen, thief_says.0, thief_says.1)];
+                })
+                .unwrap();
+            assert_eq!(network.registry().check_signer(&false_document), Ok(()));
+
+            network
+                .change_keys(&jane, &jane.recovery, 5, |c| {
+                    if owner_names_the_key {
+                        c.invalidate = vec![invalidation(&stolen, Compromised, Some(2))];
+                    } else {
+                        c.invalidate_all = Some(Compromised);
+                    }
+                })
+                .unwrap();
+            assert_eq!(
+                network.registry().check_signer(&false_document),
+                Err(Error::KeyInvalidated(Compromised))
+            );
+        }
+    }
+}
+
+#[test]
+fn start_of_a_compromise_can_only_become_earlier() {
+    let mut network = Network::new();
+    let jane = network.join("janesbakery", 1);
+    let (stolen, other) = (new_key(), new_key());
+    network
+        .change_keys(&jane, &jane.admin, 2, |c| {
+            c.add = vec![record(&stolen), record(&other)];
+        })
+        .unwrap();
+    let by_stolen = note("admin@janesbakery", &stolen);
+    let by_other = note("admin@janesbakery", &other);
+    network.record_time(&by_stolen, 3);
+    network.record_time(&by_other, 3);
+
+    // A start that is given for one key is kept when all keys are declared compromised.
+    network
+        .change_keys(&jane, &jane.recovery, 6, |c| {
+            c.invalidate = vec![invalidation(&stolen, Compromised, Some(4))];
+            c.invalidate_all = Some(Compromised);
+        })
+        .unwrap();
+    let compromised = Err(Error::KeyInvalidated(Compromised));
+    assert_eq!(network.registry().check_signer(&by_stolen), Ok(()));
+    assert_eq!(network.registry().check_signer(&by_other), compromised);
+
+    for (status, since) in [
+        (Compromised, Some(4)),
+        (Compromised, Some(5)),
+        (Retired, None),
+    ] {
+        let result = network.change_keys(&jane, &jane.recovery, 6, |c| {
+            c.invalidate = vec![invalidation(&stolen, status, since)];
+        });
+        assert!(matches!(result, Err(Error::InvalidRecord(_))));
+    }
+    network
+        .change_keys(&jane, &jane.recovery, 6, |c| {
+            c.invalidate = vec![invalidation(&stolen, Compromised, Some(3))];
+        })
+        .unwrap();
+    assert_eq!(network.registry().check_signer(&by_stolen), compromised);
+}
+
+#[test]
+fn recovery_key_can_sign_only_what_recovery_needs() {
+    let mut network = Network::new();
+    let jane = network.join("janesbakery", 1);
+    let east = Owner::new("east.janesbakery");
+    let approval = |previous| SuborganizationApproval {
+        organization: east.name.parse().unwrap(),
+        recovery_key: key_hash(&east.recovery),
+        previous,
+    };
+    let account = |previous| AccountRegistration {
+        id: id("orders@janesbakery"),
+        key: record(&new_key()),
+        previous,
+    };
+
+    let last = network.last(&jane);
+    let refused = Err(Error::NotAuthorized);
+    let by_recovery_key = jane.sign(&approval(last.clone()), &jane.recovery);
+    assert_eq!(network.register(&by_recovery_key, 2), refused);
+    let by_recovery_key = jane.sign(&account(last.clone()), &jane.recovery);
+    assert_eq!(network.register(&by_recovery_key, 2), refused);
+
+    let approval = jane.sign(&approval(last), &jane.admin);
+    network.register(&approval, 2).unwrap();
+    let withdrawal = SuborganizationWithdrawal {
+        approval: approval.hash(),
+        previous: network.last(&jane),
+    };
+    network
+        .register(&jane.sign(&withdrawal, &jane.recovery), 3)
+        .unwrap();
+
+    // The owner can use the recovery key to add an administrator key, and then use that.
+    let new_admin = new_key();
+    network
+        .change_keys(&jane, &jane.recovery, 4, |c| {
+            c.add = vec![record(&new_admin)]
+        })
+        .unwrap();
+    let by_new_admin = jane.sign(&account(network.last(&jane)), &new_admin);
+    assert_eq!(network.register(&by_new_admin, 5), Ok(()));
+}
+
+#[test]
 fn recovery_key_can_be_replaced() {
     let mut network = Network::new();
     let jane = network.join("janesbakery", 1);
     let new_recovery = new_key();
     let change = RecoveryKeyChange {
-        recovery_key: record(&new_recovery),
+        recovery_key: recovery_record(&new_recovery),
         previous: network.last(&jane),
     };
     network
@@ -319,6 +533,39 @@ fn recovery_key_can_be_replaced() {
     let old = network.change_keys(&jane, &jane.recovery, 3, add);
     assert_eq!(old, Err(Error::UnknownSigner));
     assert_eq!(network.change_keys(&jane, &new_recovery, 3, add), Ok(()));
+}
+
+#[test]
+fn old_recovery_key_cannot_be_used_again() {
+    let mut network = Network::new();
+    let jane = network.join("janesbakery", 1);
+    let (second, third) = (new_key(), new_key());
+    let mut current = &jane.recovery;
+    for next in [&second, &third] {
+        let change = RecoveryKeyChange {
+            recovery_key: recovery_record(next),
+            previous: network.last(&jane),
+        };
+        network.register(&jane.sign(&change, current), 2).unwrap();
+        current = next;
+    }
+
+    for old in [&jane.recovery, &second] {
+        let previous = network.last(&jane);
+        let as_recovery_key = RecoveryKeyChange {
+            recovery_key: recovery_record(old),
+            previous: previous.clone(),
+        };
+        let as_recovery_key = jane.sign(&as_recovery_key, &third);
+        let as_account_key = jane.account("orders", old, previous);
+        for document in [as_recovery_key, as_account_key] {
+            let result = network.register(&document, 3);
+            assert!(matches!(result, Err(Error::InvalidRecord(_))));
+        }
+        let as_admin_key = |c: &mut KeyChange| c.add = vec![record(old)];
+        let result = network.change_keys(&jane, &jane.admin, 3, as_admin_key);
+        assert!(matches!(result, Err(Error::InvalidRecord(_))));
+    }
 }
 
 #[test]
@@ -352,7 +599,7 @@ fn suborganization_needs_approval_that_can_be_withdrawn() {
     // Withdrawal works even if the suborganization has replaced its recovery key.
     let new_recovery = new_key();
     let change = RecoveryKeyChange {
-        recovery_key: record(&new_recovery),
+        recovery_key: recovery_record(&new_recovery),
         previous: network.last(&east),
     };
     network
@@ -365,12 +612,14 @@ fn suborganization_needs_approval_that_can_be_withdrawn() {
         approval: approval.hash(),
         previous: network.last(&jane),
     };
+    // All of these have the same time, so their order in the chain decides.
     network
-        .register(&jane.sign(&withdrawal, &jane.admin), 4)
+        .register(&jane.sign(&withdrawal, &jane.admin), 3)
         .unwrap();
+    let late = note("admin@east.janesbakery", &east.admin);
+    network.record_time(&late, 3);
     let registry = network.registry();
     assert_eq!(registry.check_signer(&early), Ok(()));
-    let late = note("admin@east.janesbakery", &east.admin);
     assert_eq!(registry.check_signer(&late), Err(Error::ApprovalWithdrawn));
     let add = |c: &mut KeyChange| c.add = vec![record(&new_key())];
     for key in [&east.admin, &new_recovery] {

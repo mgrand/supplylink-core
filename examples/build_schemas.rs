@@ -140,5 +140,9 @@ pub(crate) const SCHEMAS: &[BuiltInSchema] = &[
         ),
     )?;
     println!("Built {} schemas", MECHANISM.len() + OTHERS.len());
+    println!(
+        "WARNING: they were signed with a throwaway key. Before the first release, they must \
+         be signed with the real key of schemas@supply-link."
+    );
     Ok(())
 }

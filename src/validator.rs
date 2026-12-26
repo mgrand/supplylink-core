@@ -1,5 +1,6 @@
 //! The schema validator role, which decides whether schemas are safe to use.
 
+use std::fmt;
 use std::sync::Arc;
 
 use crate::records::{Record, ValidatedSchema};
@@ -42,5 +43,12 @@ impl SchemaValidator {
         let id = validator_id();
         let signer = registry.find_signer(&*self.keys, &id)?;
         record.sign(&id, now, &*signer)
+    }
+}
+
+impl fmt::Debug for SchemaValidator {
+    /// Omits the key store.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SchemaValidator").finish_non_exhaustive()
     }
 }

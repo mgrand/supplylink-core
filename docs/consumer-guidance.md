@@ -30,6 +30,16 @@ organization cannot recover from the loss of its other keys. If it is stolen, th
 can take over the organization. Consumers should help people to store it offline, to make
 a backup, and to understand why both matter.
 
+## Declaring Keys Compromised
+A recovery key can declare all the keys of an identity compromised in one step. This
+includes keys that were retired long ago, because a thief may have retired a stolen key to
+protect false documents. It also casts doubt on every document that was signed honestly
+with those keys.
+
+Consumers should explain this before a person does it. A person who knows which keys were
+stolen, and when, can keep more documents valid by listing those keys individually with the
+time that the compromise may have begun.
+
 ## Unverified Organizations
 Anyone can register an unused organization name. Consumers must clearly show when an
 organization has presented no evidence of legitimacy, especially when its name resembles

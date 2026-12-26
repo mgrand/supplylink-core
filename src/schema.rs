@@ -26,8 +26,9 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::str::FromStr;
+use std::sync::LazyLock;
 
-use jsonschema::{Draft, PatternOptions, Validator};
+use jsonschema::{Draft, PatternOptions, ValidationError, Validator};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -46,8 +47,18 @@ const MECHANISM: &[&str] = &[JSON_SCHEMA, ValidatedSchema::TYPE];
 
 /// The most bytes that the data of a schema document may have.
 const MAX_SCHEMA_SIZE: usize = 64 * 1024;
-/// The most memory that a compiled pattern in a schema may use.
-const MAX_PATTERN_SIZE: usize = 1024 * 1024;
+/// The limit on the size of a compiled pattern in a schema, in bytes. The pattern engine
+/// can use several times as much memory as this.
+const MAX_PATTERN_SIZE: usize = 128 * 1024;
+/// The size above which a compiled pattern counts as large, in bytes.
+const LARGE_PATTERN_SIZE: usize = 16 * 1024;
+/// The most large patterns that a schema may have.
+const MAX_LARGE_PATTERNS: usize = 10;
+/// The most patterns that a schema may have, including large ones.
+const MAX_PATTERNS: usize = 100;
+
+/// The most characters in the description of a problem that was found in data.
+const MAX_DESCRIPTION_LENGTH: usize = 500;
 
 /// The name of a record type.
 ///
@@ -133,6 +144,14 @@ pub(crate) fn built_in_schema(record_type: &str) -> Option<ContentHash> {
     Some(hash.parse().expect("built-in hashes are valid"))
 }
 
+/// Checks JSON data against the built-in schema for a record type.
+pub(crate) fn check_built_in(record_type: &str, data: &[u8]) -> Result<(), Error> {
+    static BUILT_IN: LazyLock<SchemaSet> = LazyLock::new(SchemaSet::new);
+    let schema = BUILT_IN.schemas.values().find(|s| s.name.0 == record_type);
+    let schema = schema.expect("every record has a built-in schema");
+    check_json(schema.validator.as_ref().expect("records are JSON"), data)
+}
+
 /// The principal that signs `validated_schema` documents.
 pub(crate) fn validator_id() -> PrincipalId {
     "schemas@supply-link".parse().expect("the ID is valid")
@@ -161,7 +180,7 @@ struct SchemaData {
     schema: Value,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 struct Schema {
     name: RecordType,
     version: u64,
@@ -173,12 +192,26 @@ struct Schema {
 }
 
 /// The schemas that are available for checking documents.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct SchemaSet {
     /// Schemas by the hashes of their schema documents.
     schemas: HashMap<ContentHash, Schema>,
     /// The hashes of schema documents by those of the `validated_schema` documents.
     validated: HashMap<ContentHash, ContentHash>,
+}
+
+impl fmt::Debug for SchemaSet {
+    /// Gives only the name and version of each schema.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut schemas: Vec<_> = self
+            .schemas
+            .values()
+            .map(|s| (&s.name.0, s.version))
+            .collect();
+        schemas.sort_unstable();
+        f.write_str("SchemaSet ")?;
+        f.debug_list().entries(schemas).finish()
+    }
 }
 
 impl Default for SchemaSet {
@@ -237,13 +270,18 @@ impl SchemaSet {
                 "the validated schema is a different document".to_owned(),
             ));
         }
-        if !self.schemas.contains_key(&hash) {
-            let schema = read(schema, false)?;
-            if schema.name != details.name || schema.version != details.version {
-                return Err(Error::InvalidSchema(
-                    "the name or version is not the one that was validated".to_owned(),
-                ));
-            }
+        let new = match self.schemas.get(&hash) {
+            Some(_) => None,
+            None => Some(read(schema, false)?),
+        };
+        // Check this even if the schema is already available, so that all nodes agree.
+        let schema = new.as_ref().unwrap_or_else(|| &self.schemas[&hash]);
+        if schema.name != details.name || schema.version != details.version {
+            return Err(Error::InvalidSchema(
+                "the name or version is not the one that was validated".to_owned(),
+            ));
+        }
+        if let Some(schema) = new {
             self.schemas.insert(hash.clone(), schema);
         }
         self.validated.insert(validated.hash(), hash);
@@ -264,11 +302,16 @@ impl SchemaSet {
     pub(crate) fn validate(&self, document: &Document) -> Result<(RecordType, u64), Error> {
         let invalid = |reason: &str| Error::InvalidSchema(reason.to_owned());
         if document.data().len() > MAX_SCHEMA_SIZE {
-            return Err(invalid("the schema is too large"));
+            return Err(Error::InvalidSchema(format!(
+                "the schema document has {} bytes of data, but at most {MAX_SCHEMA_SIZE} are \
+                 allowed",
+                document.data().len()
+            )));
         }
         let data = read_data(document)?;
         let _ = self.check(document)?;
         schema_safety::check(&data.schema)?;
+        check_patterns(&data.schema)?;
         let schema = read(document, false)?;
 
         match data.previous {
@@ -333,10 +376,7 @@ impl SchemaSet {
         }
         match (&schema.validator, document.data_format()) {
             (Some(validator), DataFormat::Json) => {
-                let data = parse_json(document.data())?;
-                validator
-                    .validate(&data)
-                    .map_err(|e| Error::SchemaViolation(e.to_string()))?;
+                check_json(validator, document.data())?;
                 Ok(SchemaCheck::Conforms)
             }
             (None, DataFormat::Bson) => Ok(SchemaCheck::NotChecked),
@@ -368,24 +408,150 @@ fn read(document: &Document, built_in: bool) -> Result<Schema, Error> {
     })
 }
 
+fn check_json(validator: &Validator, data: &[u8]) -> Result<(), Error> {
+    validator
+        .validate(&parse_json(data)?)
+        .map_err(|e| Error::SchemaViolation(describe(&e)))
+}
+
 fn parse_json(data: &[u8]) -> Result<Value, Error> {
     serde_json::from_slice(data).map_err(|e| Error::SchemaViolation(e.to_string()))
 }
 
 fn compile(schema: &Value) -> Result<Validator, Error> {
+    compile_with(schema, MAX_PATTERN_SIZE).map_err(|e| Error::InvalidSchema(describe(&e)))
+}
+
+fn compile_with(
+    schema: &Value,
+    max_pattern_size: usize,
+) -> Result<Validator, ValidationError<'static>> {
     // This pattern engine takes linear time, so a pattern cannot be made to run forever.
     jsonschema::options()
         .with_draft(Draft::Draft202012)
-        .with_pattern_options(PatternOptions::regex().size_limit(MAX_PATTERN_SIZE))
+        .with_pattern_options(PatternOptions::regex().size_limit(max_pattern_size))
         .build(schema)
-        .map_err(|e| Error::InvalidSchema(e.to_string()))
+}
+
+/// Describes a problem and where in the data it is. The description may quote the data, so
+/// its length is limited.
+fn describe(error: &ValidationError) -> String {
+    let place = match error.instance_path().as_str() {
+        "" => "at the top level".to_owned(),
+        path => format!("at {path:?}"),
+    };
+    let mut description = format!("{place}: {error}");
+    if let Some((end, _)) = description.char_indices().nth(MAX_DESCRIPTION_LENGTH) {
+        description.truncate(end);
+        description.push_str("...");
+    }
+    description
+}
+
+/// Checks the number, form and size of all the patterns in a schema for JSON or BSON.
+fn check_patterns(schema: &Value) -> Result<(), Error> {
+    PatternChecker {
+        path: vec!["#".to_owned()],
+        count: 0,
+        large_count: 0,
+    }
+    .visit(schema)
+}
+
+struct PatternChecker {
+    /// Leads from the top of the schema to the subschema that is being visited.
+    path: Vec<String>,
+    count: usize,
+    large_count: usize,
+}
+
+impl PatternChecker {
+    fn visit(&mut self, schema: &Value) -> Result<(), Error> {
+        if let Some(pattern) = schema.get("pattern") {
+            self.check(pattern)?;
+        }
+        for keyword in ["properties", "$defs"] {
+            let named = schema.get(keyword).and_then(Value::as_object);
+            for (name, subschema) in named.into_iter().flatten() {
+                self.visit_at(format!("{keyword}/{name}"), subschema)?;
+            }
+        }
+        for keyword in ["additionalProperties", "items"] {
+            if let Some(subschema) = schema.get(keyword) {
+                self.visit_at(keyword.to_owned(), subschema)?;
+            }
+        }
+        let alternatives = schema.get("anyOf").and_then(Value::as_array);
+        for (i, subschema) in alternatives.into_iter().flatten().enumerate() {
+            self.visit_at(format!("anyOf/{i}"), subschema)?;
+        }
+        Ok(())
+    }
+
+    fn visit_at(&mut self, step: String, schema: &Value) -> Result<(), Error> {
+        self.path.push(step);
+        self.visit(schema)?;
+        self.path.pop();
+        Ok(())
+    }
+
+    fn check(&mut self, pattern: &Value) -> Result<(), Error> {
+        const SHARE: &str = "Put a pattern that is used in several places in \"$defs\", and \
+                             refer to it with \"$ref\"";
+        const SHRINK: &str = "use smaller repetition counts, such as {1,20} in place of \
+                              {1,200}, limit the length with \"maxLength\" instead, or use \
+                              ranges such as [a-z] in place of classes such as \\w and \\p{L}";
+        let schema = serde_json::json!({ "pattern": pattern });
+        let fits = |size| compile_with(&schema, size).is_ok();
+        let invalid = |problem: String| {
+            Err(Error::InvalidSchema(format!(
+                "the pattern {} at {} {problem}",
+                schema_safety::quote(pattern.as_str().unwrap_or_default()),
+                schema_safety::quote(&self.path.join("/")),
+            )))
+        };
+
+        self.count += 1;
+        if self.count > MAX_PATTERNS {
+            return Err(Error::InvalidSchema(format!(
+                "it has more than {MAX_PATTERNS} uses of \"pattern\". {SHARE}"
+            )));
+        }
+        if fits(LARGE_PATTERN_SIZE) {
+            return Ok(());
+        }
+        if !fits(MAX_PATTERN_SIZE) {
+            return if fits(16 * MAX_PATTERN_SIZE) {
+                invalid(format!(
+                    "needs more than {} KB once it is prepared for use. To make it smaller, \
+                     {SHRINK}",
+                    MAX_PATTERN_SIZE / 1024
+                ))
+            } else {
+                invalid(
+                    "is not a valid regular expression, or is far too large. Look-ahead, \
+                     look-behind and back-references are not supported"
+                        .to_owned(),
+                )
+            };
+        }
+        self.large_count += 1;
+        if self.large_count > MAX_LARGE_PATTERNS {
+            return invalid(format!(
+                "is large, which means that it needs more than {} KB once it is prepared for \
+                 use. At most {MAX_LARGE_PATTERNS} patterns in a schema may be large. {SHARE}. \
+                 To make it smaller, {SHRINK}",
+                LARGE_PATTERN_SIZE / 1024
+            ));
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{Metadata, SignatureAlgorithm, SigningKey};
-    use std::sync::LazyLock;
 
     static KEY: LazyLock<SigningKey> =
         LazyLock::new(|| SigningKey::generate(SignatureAlgorithm::MlDsa65).unwrap());
@@ -518,6 +684,14 @@ mod tests {
     }
 
     #[test]
+    fn debug_output_lists_names_and_versions() {
+        let output = format!("{:?}", SchemaSet::new());
+        assert!(output.starts_with(r#"SchemaSet [("account_registration", 1), "#));
+        assert_eq!(output.matches(", 1)").count(), SCHEMAS.len());
+        assert!(output.len() < 400, "{output}");
+    }
+
+    #[test]
     fn anyone_can_add_a_record_type() {
         let mut set = SchemaSet::new();
         let schema = schema_document("admin@a", &product_schema());
@@ -586,8 +760,66 @@ mod tests {
         }
         let long = serde_json::json!({"description": "x".repeat(MAX_SCHEMA_SIZE)});
         assert!(matches!(validate(long), Err(Error::InvalidSchema(_))));
+        // The message says what is wrong and where.
+        let message = validate(json(r#"{"items":{"format":"email"}}"#)).unwrap_err();
+        let message = message.to_string();
+        assert!(message.contains("format"), "{message}");
+        assert!(message.contains("/schema/items"), "{message}");
         let tree = r##"{"$ref":"#/$defs/a","$defs":{"a":{"items":{"$ref":"#/$defs/a"}}}}"##;
         assert!(validate(json(tree)).is_ok());
+    }
+
+    #[test]
+    fn patterns_are_checked_in_schemas_for_json_and_bson() {
+        let set = SchemaSet::new();
+        let validate = |record_type: &str, schema: Value| {
+            let mut data = product_schema();
+            data["schema"] = schema;
+            let schema = document(
+                "admin@a",
+                record_type,
+                &built_in_schema(record_type).unwrap(),
+                DataFormat::Json,
+                data.to_string().as_bytes(),
+            );
+            set.validate(&schema).map_err(|e| e.to_string())
+        };
+        let many = |count: usize, pattern: &str| -> Value {
+            let field = serde_json::json!({ "pattern": pattern });
+            let fields = (0..count).map(|i| (i.to_string(), field.clone()));
+            serde_json::json!({ "properties": fields.collect::<serde_json::Map<_, _>>() })
+        };
+        for record_type in [JSON_SCHEMA, BSON_SCHEMA] {
+            for (schema, expected) in [
+                (
+                    r#"{"properties":{"code":{"pattern":"("}}}"#,
+                    r##"the pattern "(" at "#/properties/code" is not a valid"##,
+                ),
+                (r#"{"items":{"pattern":"^(?=a)"}}"#, "Look-ahead"),
+                (
+                    r#"{"anyOf":[{"pattern":"^(a{90}){90}$"}]}"#,
+                    r##"at "#/anyOf/0" needs more than 128 KB"##,
+                ),
+                (
+                    r#"{"$defs":{"unused":{"additionalProperties":{"pattern":"("}}}}"#,
+                    r##"at "#/$defs/unused/additionalProperties" is not a valid"##,
+                ),
+            ] {
+                let message = validate(record_type, json(schema)).unwrap_err();
+                assert!(message.contains(expected), "{message}");
+            }
+            // A field that is called `pattern` is not a pattern.
+            let field = json(r#"{"properties":{"pattern":{"title":"("}}}"#);
+            assert!(validate(record_type, field).is_ok());
+            assert!(validate(record_type, many(MAX_PATTERNS, "^a$")).is_ok());
+            let message = validate(record_type, many(MAX_PATTERNS + 1, "^a$")).unwrap_err();
+            assert!(message.contains("more than 100 uses"), "{message}");
+            // Names in any language need a large pattern.
+            let names = r"^\p{L}+( \p{L}+)*$";
+            assert!(validate(record_type, many(MAX_LARGE_PATTERNS, names)).is_ok());
+            let message = validate(record_type, many(MAX_LARGE_PATTERNS + 1, names)).unwrap_err();
+            assert!(message.contains("At most 10 patterns"), "{message}");
+        }
     }
 
     #[test]
@@ -674,6 +906,25 @@ mod tests {
         }
         let good = sign(&record, "schemas@supply-link");
         assert_eq!(set.add(&good, &schema), Ok(()));
+
+        // The name and version are checked even if the schema is already available.
+        let receipt = Document::from_bytes(built_in("receipt").document).unwrap();
+        for (schema, name, version) in [
+            (&schema, "product", 2),
+            (&schema, "order", 1),
+            (&receipt, "receipt", 2),
+            (&receipt, "order", 1),
+        ] {
+            let wrong = ValidatedSchema {
+                schema_document: schema.hash(),
+                name: name.parse().unwrap(),
+                version,
+            };
+            let wrong = sign(&wrong, "schemas@supply-link");
+            let result = set.add(&wrong, schema);
+            assert!(matches!(result, Err(Error::InvalidSchema(_))));
+            assert!(!set.contains(&wrong.hash()));
+        }
     }
 
     #[test]

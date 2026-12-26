@@ -825,6 +825,109 @@ that an accented letter is stored.
 * Consumers must not assume that IDs will always have this form. See
   `consumer-guidance.md`.
 
+## 37. The history chain decides what came first when times are equal
+
+* **Date:** 2026-12-26
+* **Status:** Accepted
+
+### Decision
+* Consecutive receipts may have the same time. Their order in the history chain then
+  decides whether a document was received before its signer's key was retired, or before
+  the approval of its signer's organization was withdrawn.
+* The start of a compromise is a time, not a place in the chain. A document that was
+  received at exactly that time is not accepted.
+
+### Reason
+Clocks may be coarse, and requiring every receipt to have a later time would force
+notaries to delay or to invent times.
+
+## 38. What a recovery key may sign
+
+* **Date:** 2026-12-26
+* **Status:** Accepted
+
+### Decision
+A recovery key may sign only these records:
+
+* `organization_registration`, for its own organization
+* `key_change`
+* `recovery_key_change`
+* `suborganization_withdrawal`
+
+It may not sign `account_registration` or `suborganization_approval`.
+
+### Reason
+A recovery key is for emergencies and should be kept offline. Allowing it for routine work
+would encourage people to keep it at hand. The exception to the order of an organization's
+records (decision 23) should also apply to as few records as possible.
+
+### Consequences
+* An owner who has only the recovery key first uses it to add an administrator key, and
+  then uses that key for everything else.
+
+## 39. Invalidating a key cannot protect documents that it signed
+
+* **Date:** 2026-12-26
+* **Status:** Accepted
+
+### Decision
+* When the recovery key declares all of an identity's key pairs compromised, this applies
+  to every earlier key pair, including those that are already retired or compromised.
+* If the same record gives a start of the compromise for one key pair, that start is used
+  for it.
+* A retired key pair can later be marked compromised, and the start of a compromise can be
+  made earlier. Neither can be reversed, and the start cannot be made later.
+
+### Reason
+Documents that were received before a key was invalidated stay valid. A thief could
+therefore sign false documents, and then protect them by retiring the stolen key or by
+declaring that it was compromised only recently.
+
+### Consequences
+* Declaring all key pairs compromised also casts doubt on documents that were signed
+  honestly with key pairs that were retired long ago. See `consumer-guidance.md`.
+
+## 40. Limits on patterns in schemas
+
+* **Date:** 2026-12-26
+* **Status:** Accepted
+
+### Decision
+These limits apply to the regular expressions (`pattern`) in schemas for both JSON and
+BSON. Schema validators check them.
+
+* A schema may have at most 100 patterns. A pattern in a definition counts once, however
+  many times `$ref` refers to it.
+* A pattern may have a size of at most 128 KB once it is prepared for use, as measured by
+  the pattern engine.
+* At most 10 of the patterns may be larger than 16 KB.
+* Look-ahead, look-behind and back-references are not supported.
+
+### Reason
+A short pattern can need a lot of memory, and every node that uses a schema must load its
+patterns. With these limits, a schema's patterns needed about 8 MB in a test.
+
+Most patterns, such as those for product codes and dates, need 16 KB or less. Patterns that
+accept letters from any language, such as those for names, often need 128 KB.
+
+## 41. A key can be registered only once in an organization
+
+* **Date:** 2026-12-26
+* **Status:** Accepted
+
+### Decision
+Within an organization, a key can be registered only once and for one purpose: as a
+recovery key, or as a key of one identity. It can never be registered again, even after it
+is replaced or invalidated.
+
+### Reason
+A key is often replaced because it was lost or stolen. Registering it again would give
+control back to whoever has the old copy.
+
+### Consequences
+* The library does not check whether different organizations have registered the same key.
+  Every document names its signer as well as its key, so this does not affect signatures.
+
 ## Open Questions
 These have not been decided. Each will become a numbered entry when it is.
 
@@ -858,6 +961,19 @@ These decisions are deliberately postponed until the stated point is reached.
   is required because it is too easy to give the wrong hash by mistake. The included
   schema must come from a supply-link document, have the given name, and pass the same
   security checks and limits as any other schema.
+
+## Before the First Release
+All of these must be done before the core library is released for the first time.
+
+* Create the `notary` organization with its real keys, and put the hash of its
+  registration in `NOTARY_REGISTRATION` in `src/authority.rs` (decision 21).
+* Create the `supply-link` organization and its `schemas` identity with their real keys,
+  and put the hash of its registration in `SUPPLY_LINK_REGISTRATION` in
+  `src/authority.rs` (decision 25). Until then, no new schemas can be validated.
+* Sign the built-in schemas again with the real key of `schemas@supply-link`
+  (decision 25). No automatic check covers this.
+* Run the release check, `cargo test -- --ignored`. It fails until both hashes are filled
+  in.
 
 ## To Do
 These tasks have no planned date.

@@ -1,5 +1,6 @@
 //! The notary role, which issues receipts for documents.
 
+use std::fmt;
 use std::sync::Arc;
 
 use crate::records::{Confirmation, Receipt, Record};
@@ -60,5 +61,15 @@ impl Notary {
             Outcome::NoEffect(error) => Err(error),
             Outcome::Applied | Outcome::TimeRecorded => Ok(receipt),
         }
+    }
+}
+
+impl fmt::Debug for Notary {
+    /// Omits the key store.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Notary")
+            .field("id", &self.id.to_string())
+            .field("registry", &self.registry)
+            .finish_non_exhaustive()
     }
 }

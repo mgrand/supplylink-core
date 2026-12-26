@@ -10,6 +10,12 @@ use crate::{ContentHash, Document};
 /// mechanism; see the to-do list in `docs/architecture-decisions.md`.
 const NOTARY_REGISTRATION: Option<&str> = None;
 
+/// The hash of the registration document of the `supply-link` organization, whose identity
+/// `schemas@supply-link` signs `validated_schema` documents.
+///
+/// There is none until the real organization has been created.
+const SUPPLY_LINK_REGISTRATION: Option<&str> = None;
+
 /// Decides whether to trust the registrations that trust in all others depends on.
 ///
 /// These are the registrations of the organizations with reserved names, `notary` and
@@ -30,9 +36,10 @@ impl KnownRegistrations {
     ///
     /// There are none yet, so for now this trusts nothing.
     pub fn built_in() -> Self {
-        NOTARY_REGISTRATION
-            .map(|hash| hash.parse().expect("built-in hashes are valid"))
+        [NOTARY_REGISTRATION, SUPPLY_LINK_REGISTRATION]
             .into_iter()
+            .flatten()
+            .map(|hash| hash.parse().expect("built-in hashes are valid"))
             .collect()
     }
 }
@@ -48,5 +55,29 @@ impl FromIterator<ContentHash> for KnownRegistrations {
 impl RegistrationAuthority for KnownRegistrations {
     fn trusts(&self, registration: &Document) -> bool {
         self.hashes.contains(&registration.hash())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// See "Before the First Release" in `docs/architecture-decisions.md`.
+    #[test]
+    #[ignore = "only for releases; fails until the real organizations have been created"]
+    fn release_has_built_in_registrations() {
+        let missing: Vec<&str> = [
+            ("notary", NOTARY_REGISTRATION),
+            ("supply-link", SUPPLY_LINK_REGISTRATION),
+        ]
+        .into_iter()
+        .filter(|(_, hash)| hash.is_none())
+        .map(|(name, _)| name)
+        .collect();
+        assert!(
+            missing.is_empty(),
+            "no built-in registration of {missing:?}"
+        );
+        assert_eq!(KnownRegistrations::built_in().hashes.len(), 2);
     }
 }

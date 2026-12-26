@@ -28,7 +28,7 @@ fn is_valid(document: &RawDocument, is_array: bool, depth: usize) -> bool {
             return false;
         };
         let name_is_valid = if is_array {
-            name.as_str() == index.to_string()
+            is_position(name.as_str(), index)
         } else {
             names.insert(name.as_str())
         };
@@ -44,6 +44,14 @@ fn is_valid(document: &RawDocument, is_array: bool, depth: usize) -> bool {
         }
     }
     true
+}
+
+/// Whether a name is the standard form of an array position. This does not create the text of
+/// the position, because arrays can be long.
+fn is_position(name: &str, index: usize) -> bool {
+    let is_standard =
+        name == "0" || (!name.starts_with('0') && name.bytes().all(|b| b.is_ascii_digit()));
+    is_standard && name.parse() == Ok(index)
 }
 
 #[cfg(test)]
@@ -157,6 +165,27 @@ mod tests {
         ] {
             assert!(!is_strict_document(&data), "{data:?}");
         }
+    }
+
+    #[test]
+    fn array_positions_must_have_the_standard_form() {
+        for index in [0, 1, 9, 10, 11, 100, 65_535, usize::MAX] {
+            let name = index.to_string();
+            assert!(is_position(&name, index));
+            assert!(!is_position(&name, index ^ 1));
+            for other in [format!("0{name}"), format!("+{name}"), format!(" {name}")] {
+                assert!(!is_position(&other, index), "{other:?}");
+            }
+        }
+        let too_large = format!("{}0", usize::MAX);
+        for name in ["", "-0", "00", "a", "1a", "\u{661}", &too_large] {
+            assert!(!is_position(name, 0) && !is_position(name, 1), "{name:?}");
+        }
+        // This has two-digit positions.
+        let items: Vec<Vec<u8>> = (0..12).map(|i| int(&i.to_string())).collect();
+        let items: Vec<&[u8]> = items.iter().map(Vec::as_slice).collect();
+        let array = element(0x04, "a", &document(&items));
+        assert!(is_strict_document(&document(&[&array])));
     }
 
     #[test]
