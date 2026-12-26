@@ -2,6 +2,9 @@
 
 use std::fmt;
 
+use crate::records::InvalidationReason;
+use crate::{ContentHash, RecordType};
+
 /// Reasons that an operation in this library can fail.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -29,6 +32,45 @@ pub enum Error {
     MalformedPrincipalId,
     /// The key is not the one that the document says it was signed with.
     WrongKey,
+    /// Text is not a record type name.
+    MalformedRecordType,
+    /// Text is not an organization name.
+    MalformedOrganizationName,
+    /// A document claims to be the schema for schemas but is not the one built in.
+    UntrustedRootSchema,
+    /// The document that contains a schema is not available.
+    UnknownSchema(ContentHash),
+    /// A record type that the library acts on uses a schema that is not trusted for it.
+    UntrustedSchema(RecordType),
+    /// A record uses a newer version of a schema than this software supports.
+    UnsupportedSchemaVersion {
+        /// The record type that the schema describes.
+        record_type: RecordType,
+        /// The version of the schema.
+        version: u64,
+    },
+    /// A schema cannot be used, for the reason given.
+    InvalidSchema(String),
+    /// Data does not conform to its schema, for the reason given.
+    SchemaViolation(String),
+    /// A record cannot take effect, for the reason given.
+    InvalidRecord(&'static str),
+    /// A record does not follow the latest one, because another one came first.
+    HistoryConflict,
+    /// The organization name or ID is already registered.
+    NameTaken,
+    /// The organization name is reserved or is a public DNS suffix.
+    NameNotAllowed,
+    /// The signer is not allowed to do this.
+    NotAuthorized,
+    /// The parent organization has not approved the registration.
+    NotApproved,
+    /// The parent organization has withdrawn its approval.
+    ApprovalWithdrawn,
+    /// The signer or its key is not registered.
+    UnknownSigner,
+    /// The key was invalidated, and the document is not shown to have existed before then.
+    KeyInvalidated(InvalidationReason),
     /// A key, signature or digest has the wrong length for its algorithm.
     InvalidLength {
         /// The number of bytes that the algorithm requires.
@@ -64,6 +106,34 @@ impl fmt::Display for Error {
             ),
             Self::MalformedPrincipalId => write!(f, "malformed principal ID"),
             Self::WrongKey => write!(f, "the document names a different key"),
+            Self::MalformedRecordType => write!(f, "malformed record type name"),
+            Self::MalformedOrganizationName => write!(f, "malformed organization name"),
+            Self::UntrustedRootSchema => write!(f, "the document is not the schema for schemas"),
+            Self::UnknownSchema(hash) => write!(f, "the schema {hash} is not available"),
+            Self::UntrustedSchema(record_type) => {
+                write!(f, "the schema is not trusted for record type {record_type}")
+            }
+            Self::UnsupportedSchemaVersion {
+                record_type,
+                version,
+            } => write!(
+                f,
+                "version {version} of the {record_type} schema is not supported"
+            ),
+            Self::InvalidSchema(reason) => write!(f, "invalid schema: {reason}"),
+            Self::SchemaViolation(reason) => write!(f, "data does not fit its schema: {reason}"),
+            Self::InvalidRecord(reason) => write!(f, "invalid record: {reason}"),
+            Self::HistoryConflict => write!(f, "another record came first"),
+            Self::NameTaken => write!(f, "the name is already registered"),
+            Self::NameNotAllowed => write!(f, "the name cannot be registered"),
+            Self::NotAuthorized => write!(f, "the signer is not allowed to do this"),
+            Self::NotApproved => write!(f, "the parent organization has not approved this"),
+            Self::ApprovalWithdrawn => write!(f, "the parent organization withdrew its approval"),
+            Self::UnknownSigner => write!(f, "the signer or its key is not registered"),
+            Self::KeyInvalidated(InvalidationReason::Retired) => write!(f, "the key was retired"),
+            Self::KeyInvalidated(InvalidationReason::Compromised) => {
+                write!(f, "the key was compromised")
+            }
             Self::InvalidLength { expected, actual } => {
                 write!(f, "expected {expected} bytes but found {actual}")
             }

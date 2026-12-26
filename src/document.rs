@@ -15,7 +15,13 @@
 //! | `timestamp` | When the signer says it was signed; see [`Timestamp`] |
 //! | `signer` | The ID of the principal that says it signed the document |
 //! | `key` | The hash of the public key that verifies the signature |
+//! | `record_type` | The name of the record type; see [`RecordType`] |
+//! | `schema` | The hash of the document that contains the schema for the data |
 //! | `data_format` | `JSON` or `BSON` |
+//!
+//! The document that is the schema for schemas has the `schema` value `root` instead of a
+//! hash. Its hash is built into the library, and any other document with that value is
+//! rejected.
 //!
 //! The data is JSON or BSON. The signature is in unpadded base64url, and covers every
 //! byte that comes before it, including the algorithm name and the colon.
@@ -31,6 +37,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 
+use crate::schema::{RecordType, SchemaReference, is_root_schema};
 use crate::{ContentHash, Error, PrincipalId, PublicKey, Signature, SigningKey, Timestamp};
 
 const DOCUMENT_TYPE: &str = "supply-link";
@@ -95,40 +102,52 @@ struct Envelope {
     timestamp: String,
     signer: String,
     key: String,
+    record_type: String,
+    schema: String,
     data_format: String,
+}
+
+/// The parts of the envelope that the creator of a document chooses.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Metadata {
+    /// The principal that signs the document.
+    pub signer: PrincipalId,
+    /// When the signer says the document was signed.
+    pub timestamp: Timestamp,
+    /// The name of the document's record type.
+    pub record_type: RecordType,
+    /// The schema for the document's data.
+    pub schema: SchemaReference,
+    /// The format of the document's data.
+    pub data_format: DataFormat,
 }
 
 /// A signed document that keeps the exact bytes that are stored.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Document {
     bytes: Box<[u8]>,
-    timestamp: Timestamp,
-    signer: PrincipalId,
+    metadata: Metadata,
     key: ContentHash,
-    data_format: DataFormat,
     data: Range<usize>,
     signed_length: usize,
     signature: Signature,
 }
 
 impl Document {
-    /// Creates a document by signing some data on behalf of a principal.
-    pub fn sign(
-        data_format: DataFormat,
-        data: &[u8],
-        signer: &PrincipalId,
-        timestamp: &Timestamp,
-        key: &SigningKey,
-    ) -> Result<Self, Error> {
-        data_format.check(data)?;
+    /// Creates a document by signing some data on behalf of a principal. This does not
+    /// check the data against its schema.
+    pub fn sign(metadata: Metadata, data: &[u8], key: &SigningKey) -> Result<Self, Error> {
+        metadata.data_format.check(data)?;
         let fingerprint = key.public_key().fingerprint();
         let envelope = serde_json::to_vec(&Envelope {
             document_type: DOCUMENT_TYPE.to_owned(),
             version: VERSION.to_owned(),
-            timestamp: timestamp.to_string(),
-            signer: signer.to_string(),
+            timestamp: metadata.timestamp.to_string(),
+            signer: metadata.signer.to_string(),
             key: fingerprint.to_string(),
-            data_format: data_format.name().to_owned(),
+            record_type: metadata.record_type.to_string(),
+            schema: metadata.schema.to_string(),
+            data_format: metadata.data_format.name().to_owned(),
         })
         .expect("an envelope can always be written as JSON");
 
@@ -146,10 +165,8 @@ impl Document {
         bytes.extend_from_slice(URL_SAFE_NO_PAD.encode(signature.as_bytes()).as_bytes());
         Ok(Self {
             bytes: bytes.into(),
-            timestamp: timestamp.clone(),
-            signer: signer.clone(),
+            metadata,
             key: fingerprint,
-            data_format,
             data: data_start..data_end,
             signed_length,
             signature,
@@ -166,10 +183,17 @@ impl Document {
         if envelope.version != VERSION {
             return Err(Error::UnsupportedDocumentVersion(envelope.version));
         }
-        let timestamp = envelope.timestamp.parse()?;
-        let signer = envelope.signer.parse()?;
+        let metadata = Metadata {
+            signer: envelope.signer.parse()?,
+            timestamp: envelope.timestamp.parse()?,
+            record_type: envelope.record_type.parse()?,
+            schema: envelope.schema.parse()?,
+            data_format: DataFormat::from_name(&envelope.data_format)?,
+        };
         let key = envelope.key.parse()?;
-        let data_format = DataFormat::from_name(&envelope.data_format)?;
+        if metadata.schema == SchemaReference::Root && !is_root_schema(bytes) {
+            return Err(Error::UntrustedRootSchema);
+        }
 
         if bytes.get(envelope_end) != Some(&SEPARATOR) {
             return Err(Error::MalformedDocument("no '.' after the envelope"));
@@ -180,7 +204,7 @@ impl Document {
             .rposition(|b| *b == SEPARATOR)
             .ok_or(Error::MalformedDocument("no '.' after the data"))?;
         let data = data_start..data_start + data_length;
-        data_format.check(&bytes[data.clone()])?;
+        metadata.data_format.check(&bytes[data.clone()])?;
 
         let trailer_start = data.end + 1;
         let malformed_signature = Error::MalformedDocument("malformed signature");
@@ -194,10 +218,8 @@ impl Document {
             .map_err(|_| malformed_signature)?;
         Ok(Self {
             bytes: bytes.into(),
-            timestamp,
-            signer,
+            metadata,
             key,
-            data_format,
             data,
             signed_length: trailer_start + name.len() + 1,
             signature: Signature::from_bytes(algorithm, &signature)?,
@@ -228,12 +250,12 @@ impl Document {
 
     /// When the signer says the document was signed.
     pub fn timestamp(&self) -> &Timestamp {
-        &self.timestamp
+        &self.metadata.timestamp
     }
 
     /// The principal that the document says signed it.
     pub fn signer(&self) -> &PrincipalId {
-        &self.signer
+        &self.metadata.signer
     }
 
     /// The hash of the public key that the document says it was signed with.
@@ -243,7 +265,17 @@ impl Document {
 
     /// The format of the data.
     pub fn data_format(&self) -> DataFormat {
-        self.data_format
+        self.metadata.data_format
+    }
+
+    /// The name of the record type.
+    pub fn record_type(&self) -> &RecordType {
+        &self.metadata.record_type
+    }
+
+    /// The schema that the document says describes its data.
+    pub fn schema(&self) -> &SchemaReference {
+        &self.metadata.schema
     }
 
     /// The exact bytes of the data.
@@ -261,9 +293,10 @@ impl fmt::Debug for Document {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Document")
             .field("hash", &self.hash())
-            .field("timestamp", &self.timestamp.as_str())
-            .field("signer", &self.signer.as_str())
-            .field("data_format", &self.data_format)
+            .field("timestamp", &self.metadata.timestamp.as_str())
+            .field("signer", &self.metadata.signer.to_string())
+            .field("record_type", &self.metadata.record_type.as_str())
+            .field("data_format", &self.metadata.data_format)
             .field("data_length", &self.data.len())
             .finish_non_exhaustive()
     }
@@ -298,14 +331,21 @@ mod tests {
     }
 
     fn sign(format: DataFormat, data: &[u8], key: &SigningKey) -> Result<Document, Error> {
-        let (signer, timestamp) = (SIGNER.parse().unwrap(), TIMESTAMP.parse().unwrap());
-        Document::sign(format, data, &signer, &timestamp, key)
+        let metadata = Metadata {
+            signer: SIGNER.parse().unwrap(),
+            timestamp: TIMESTAMP.parse().unwrap(),
+            record_type: "test_record".parse().unwrap(),
+            schema: SchemaReference::Hash(ContentHash::of(b"schema")),
+            data_format: format,
+        };
+        Document::sign(metadata, data, key)
     }
 
     fn envelope(key: &SigningKey) -> String {
         format!(
-            r#"{{"type":"supply-link","version":"1.0","timestamp":"{TIMESTAMP}","signer":"{SIGNER}","key":"{}","data_format":"JSON"}}"#,
-            key.public_key().fingerprint()
+            r#"{{"type":"supply-link","version":"1.0","timestamp":"{TIMESTAMP}","signer":"{SIGNER}","key":"{}","record_type":"test_record","schema":"{}","data_format":"JSON"}}"#,
+            key.public_key().fingerprint(),
+            ContentHash::of(b"schema")
         )
     }
 
@@ -347,7 +387,7 @@ mod tests {
             assert_eq!(read, document);
             assert_eq!(read.data(), data);
             assert_eq!(read.data_format(), format);
-            assert_eq!(read.signer().as_str(), SIGNER);
+            assert_eq!(read.signer().to_string(), SIGNER);
             assert_eq!(read.timestamp().as_str(), TIMESTAMP);
             assert_eq!(read.key(), &key.public_key().fingerprint());
             assert_eq!(read.verify(&key.public_key()), Ok(()));
@@ -426,6 +466,8 @@ mod tests {
             "timestamp",
             "signer",
             "key",
+            "record_type",
+            "schema",
             "data_format",
         ] {
             let error = read(&format!(r#""{field}":"#), r#""renamed":"#);
@@ -452,7 +494,12 @@ mod tests {
         }
         assert_eq!(read(".125-05:00", ""), Error::MalformedTimestamp);
         assert_eq!(read(SIGNER, "admin"), Error::MalformedPrincipalId);
-        assert_eq!(read("sha-384:", ""), Error::MalformedHash);
+        let key_hash = key.public_key().fingerprint().to_string();
+        assert_eq!(read(&key_hash, "1234"), Error::MalformedHash);
+        assert_eq!(read("test_record", "Test"), Error::MalformedRecordType);
+        let schema = ContentHash::of(b"schema").to_string();
+        assert_eq!(read(&schema, "1234"), Error::MalformedHash);
+        assert_eq!(read(&schema, "root"), Error::UntrustedRootSchema);
     }
 
     #[test]
@@ -463,7 +510,7 @@ mod tests {
         let malformed = [
             String::new(),
             format!(" {envelope}.{{}}.ml-dsa-65:"),
-            r#"["supply-link","1.0","","","","JSON"].{}.ml-dsa-65:"#.to_owned(),
+            r#"["supply-link","1.0","","","","","","JSON"].{}.ml-dsa-65:"#.to_owned(),
             format!("{envelope}{{}}.ml-dsa-65:"),
             format!("{envelope}.ml-dsa-65:"),
             format!("{envelope}.{{.ml-dsa-65:"),

@@ -511,6 +511,114 @@ be part of `janesbakery`.
 * A suborganization's registration is not valid without its parent's approval.
 * `admin@notary` can shut down a suborganization of `notary` by withdrawing approval.
 
+## 23. The history chain decides between conflicting records
+
+* **Date:** 2026-12-25
+* **Status:** Accepted
+
+### Decision
+* All of an organization's records form one history. Each record after the first refers
+  to the organization's previous record by hash.
+* Notary receipts are linked: each refers to the notary function's previous receipt.
+  The linked receipts are the history chain.
+* When records conflict, the first valid one to land in the history chain takes effect,
+  and the later ones have no effect. This applies to organization names and to changes
+  that refer to the same previous record.
+
+### Reason
+A single notary can easily enforce first come, first served. Later, the notary function
+is expected to be a cluster of servers, for capacity and availability, and having the
+notaries themselves resolve races deterministically will not be practical.
+
+### Consequences
+* A receipt does not guarantee that a record took effect. That is known from its place
+  in the history chain.
+* A change that lost a race must be made again, referring to the newer record.
+
+## 24. Record types are defined by schemas, not by code
+
+* **Date:** 2026-12-25
+* **Status:** Accepted
+
+### Decision
+* The envelope (decision 17) has two more required fields. `record_type` is the name of
+  the document's record type. `schema` is the hash of the document that contains the
+  schema for its data.
+* A record type name has at most 64 characters, which are lowercase letters, digits and
+  `_`, and starts with a letter.
+* A schema is a document whose own record type is `json_schema` or `bson_schema`,
+  matching the `data_format` of the documents that use it.
+* A schema contains its name, which must equal the `record_type` of the documents that
+  use it.
+* For now, a schema cannot refer to another schema.
+
+### Consequences
+* Anyone can add a record type by publishing a schema, without changing the core library.
+* A schema gives the form of a record, but not its meaning. Code that acts on a record
+  type must still know what it means, and must accept only schemas it trusts for it.
+* Schemas may be written by strangers, so they are limited in size, may use only certain
+  keywords, and never cause network or file access.
+
+## 25. Trusted schemas are built in and identified by hash
+
+* **Date:** 2026-12-25
+* **Status:** Accepted
+
+### Decision
+* The schema for schemas is the only document whose `schema` value is `root`. Its hash is
+  part of the code, and any other document with that value is invalid.
+* The core library includes the schema documents that it depends on and trusts them by
+  hash. Each trusted hash is stored with the `schema` value that its document must have
+  and the name of the record type it describes, so that it cannot be reused for a
+  different purpose.
+* The organization name `supply-link` is reserved. Built-in schemas are signed by
+  `schemas@supply-link`.
+* During development, they are signed with throwaway keys. They will be signed again
+  with the real key before the first release.
+
+### Reason
+A document cannot contain its own hash, so the schema for schemas cannot refer to
+itself. Checking signatures needs registration records, which themselves need schemas, so
+the first schemas must be trusted without checking their signatures.
+
+### Consequences
+* The registration authority (decision 21) also decides whether a registration of
+  `supply-link` is trusted.
+
+## 26. Schema versions
+
+* **Date:** 2026-12-25
+* **Status:** Accepted
+
+### Decision
+* Every schema has a `version` number, which documents intent. Old documents continue to
+  use the schema they refer to when there is a newer version.
+* A new version refers to the previous version by hash. It must have the same name and a
+  higher version number, and must be signed by the same identity.
+* Software that finds a newer version of a built-in schema reports that the version is
+  not supported, rather than that the document is invalid.
+
+### Reason
+Requiring the same identity prevents a stranger from publishing a false new version of
+someone else's schema.
+
+## 27. Key labels are public
+
+* **Date:** 2026-12-25
+* **Status:** Accepted
+
+### Decision
+A public key in a registration record may have a label, such as `Front office`. Labels are
+public for now.
+
+### Reason
+Larger organizations need labels to manage their key pairs, and keeping them on a single
+device is not practical.
+
+### Consequences
+* Making people aware that labels are public is a responsibility of the consumers of the
+  core library. See `consumer-guidance.md`.
+
 ## Open Questions
 These have not been decided. Each will become a numbered entry when it is.
 
@@ -519,15 +627,17 @@ These have not been decided. Each will become a numbered entry when it is.
 * Who checks evidence, how is the result recorded, and does it expire?
 * What may an administrator do, and what control does an organization keep over its
   suborganizations?
-* How does a node find a public key from its hash, and confirm which principal it
-  belongs to?
 * How are private keys stored?
 * Which other account names are reserved?
 * Which email address syntax is accepted, and how are IDs compared (letter case,
-  international characters)?
-* What happens to a suborganization's existing documents when approval is withdrawn?
+  international characters)? For now, only lowercase letters, digits and a few
+  punctuation characters are allowed, because it is easier to allow more later than to
+  allow less.
+* What happens to receipts that a notary issued after its key was compromised?
+* How is the Public Suffix List delivered to nodes? For now, the caller must supply it.
+* What happens to a suborganization's existing documents when approval is withdrawn? For
+  now, only documents with a receipt from before the withdrawal remain valid.
 * How is a recovery key stored, and how is it replaced?
-* Does a suborganization have its own recovery key?
 * How does a node find newer documents that refer to a document it already has?
 * How is support for a new signature algorithm delivered to nodes without a complete
   software upgrade, and how is the new code trusted (decision 15)?
@@ -538,8 +648,20 @@ These decisions are deliberately postponed until the stated point is reached.
 * **When Merkle trees are first used (decision 8):** choose the hash algorithm for
   Merkle trees. It may be stronger than the one used for document hashes
   (decision 16).
-* **When a second notary is introduced (decision 20):** choose how notaries agree, so
-  that two of them cannot give the same name to different organizations.
+* **When a second notary is introduced (decisions 20 and 23):** choose how notaries agree
+  on the order of the history chain.
 * **When the first suborganization of `notary` is created (decision 20):** choose whether
   its notaries are limited to certain organizations or jurisdictions, and whether their
   receipts are accepted everywhere.
+* **When schemas may include other schemas (decision 24):** choose the exact syntax of a
+  special URL that contains both the name and the hash of the included schema. The name
+  is required because it is too easy to give the wrong hash by mistake. The included
+  schema must come from a supply-link document, have the given name, and pass the same
+  security checks and limits as any other schema.
+
+## To Do
+These tasks have no planned date.
+
+* Remove the built-in registration of the `notary` organization (decision 21) once the
+  necessary registrations have been signed and the registration authority can get its
+  starting point from elsewhere.

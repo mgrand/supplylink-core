@@ -1,0 +1,30 @@
+{
+  "name": "suborganization_approval",
+  "version": 1,
+  "description": "Approves the registration of a suborganization. Signed by the parent's administrator.",
+  "schema": {
+    "type": "object",
+    "required": [
+      "organization",
+      "recovery_key",
+      "previous"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "organization": {
+        "type": "string",
+        "maxLength": 253
+      },
+      "recovery_key": {
+        "type": "string",
+        "maxLength": 200,
+        "pattern": "^[a-z0-9-]+:[0-9a-f]+$"
+      },
+      "previous": {
+        "type": "string",
+        "maxLength": 200,
+        "pattern": "^[a-z0-9-]+:[0-9a-f]+$"
+      }
+    }
+  }
+}

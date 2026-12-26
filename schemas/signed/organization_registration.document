@@ -1,0 +1,68 @@
+{"type":"supply-link","version":"1.0","timestamp":"2026-12-26T02:40:35.7246636Z","signer":"schemas@supply-link","key":"sha-384:52982f27fb7f74c03cdff213731f11ae05fdbdd06d16b4112559b7eec1d95259615f97751f507dc64e58bdcbff515dd0","record_type":"json_schema","schema":"sha-384:3ddfa3c60c98963482597aa9530fd818f6ffb27008a208f8f8adf6312a7809c86651e973663b71ae41e2295d433518ed","data_format":"JSON"}.{
+  "name": "organization_registration",
+  "version": 1,
+  "description": "Registers an organization or suborganization. Signed with its recovery key.",
+  "schema": {
+    "type": "object",
+    "required": [
+      "organization",
+      "recovery_key",
+      "admin_key"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "organization": {
+        "type": "string",
+        "maxLength": 253
+      },
+      "recovery_key": {
+        "type": "object",
+        "required": [
+          "algorithm",
+          "public_key"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "algorithm": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "public_key": {
+            "type": "string",
+            "maxLength": 16384,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          }
+        }
+      },
+      "admin_key": {
+        "type": "object",
+        "required": [
+          "algorithm",
+          "public_key"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "algorithm": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "public_key": {
+            "type": "string",
+            "maxLength": 16384,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        }
+      },
+      "parent_approval": {
+        "type": "string",
+        "maxLength": 200,
+        "pattern": "^[a-z0-9-]+:[0-9a-f]+$"
+      }
+    }
+  }
+}.ml-dsa-65:h0F1bHncoDbBuFUqmFL96RWAiINghFoFRbPWuCNXmGONdOvYk35Woms5NaJ8MQH0VwHEEUV3i0RzHr5MhbRNFEIJ21xw2ZvwSnXufEbRWWxzQeqT-DYCgH7f0WDu81oX7MZJPkR9trWd0wEun2tLjD9fHpdkO10R3wIryNwuRzhmVckmJZ-f4WS-p3nXvk4gnvvLjGQRxMqs_lm1MJOy7bpJnmyOTkx9tU0AmMuCp8of9VL3s0E5CfwE5QozKAUF36sGhHqJ3RRSiPEEzWm6nnX4i5bFsYuQPKnurMYETnnb1j3ivgWcvL0A7zJn0yoxupqAiRGehxF7kwHZVLRrn7EZurWzS7TzhwQupDGS_1l-HBv8Q-c1bsGsIU70WkU2g8JkbhV4eQMffQ7zEwyAnwQABrUCjgrVAKTE-J3Yfqf1Z-Rd3uiHa_BPGHF9cgpN0dlp9cbVotn89aBRoB0U78T3JgvqcBafK3Mxxrkn6n5NeB_l-c5OBNX1tDg9zMsefByGC3SWl5QWHvgpZqJCwNf2pla_72GxnP-FnpSchv22wU0Xl8O91PrH6O62xv6p_9l53TH8kHM5zUzaFbxTcOk6kUNu_LuYlZaj-11abwSUBL4bwQMPSBue4QBlmfjYm2v9VFFdk3E_Bn3rr6jR_TbUSMAhtpg909XyvWLE-3IJzGSvv_CvdrLQnLB1NSJzsDm9sFx65MwX4oeJ61skoTmzJw5y3rRxvmVhxRzMVwzryhFlzMnmERxJDGYVzAp1OJyb61OwuAWMDWOgnYHctnJiUSkCKJPNfhfuRfrLOH1W9EYeAAlKWM4VVS61Tu9NdypTSLQ-fTd1KEoggwDIpjY52lGodbAnld6NeOkHAdBVqSa-ZKaieFcoCWGX85LYy2inROYWfdYlCULF1sYf5YidUj-YHn0FHNHy2j5cgE70VyEYU0KHqHIOPnVjwSBuQPOrftvt9AgnLJWKtSkJht7M_O-u_TeTL4nOmtdbYO5MWpBcROg-siXRUUEG0rLThJD4zkCsQNrJ1ew4ACIZaHiatiYgirT6ZIJpaSfFmfZCR7ZiTEkf6kdchggE07Jtlp31Kzw3BVdgw2WSNRVGvMrO1Y_LKjjxak30CIiAjQjCViazpNu05EF4IaMYc0fyTQe7Jeg04Y7vjK-O9clbyYcFoSJvLmipe93vbxCwzk5Ox9N0Wr0I97ZhyeEuPntkr0d9sxsDyhve96tzX1eREbajQsjnJiNLH-yOSLWBuKfpscfEwVI1nNFRN4X-o2L9P-2TCX7_XeeaxvuUIiJBzhhEZNslJM4X5TYCfkMLFAbA1n5LpOoclE9F2VbEfrD45Tb61uRNCz8GJICTZUNgudWxXlThGjUSFHDaFyOHqaT8rPGl4yiQgn_-kgnFvmOrZO-pE1ZmOyICdFcM-xyE4xpLDSoMFjJfP9qx2QSNKc0czHjuiklGiK8byviQWT7_Beyc3cXyDYpc065GQVwvYeaG4K3K7bs8IwB3u1nExSHpYfnVRVw1BLoLhL3UlTp-dMPEzpKiIQekGemSNPl3OBA_OuC7J5t68u1X9hhON3fRgbDgn9nwnCCKo7YWYNowLEzYbPcfGx3GKTHGFyL7T1QDemPzhBoCd7hD1t7Jta6bBznY2IBbd4pCPOi9qV-9uPxpu6S28-QxKv0xiJSVcbPXtQW9G7GozE3eCmoA0uZHh-oNi1VVPeSTlu_SxXc8prEfxAzJqi-RxGHXp7YoKISnKrb6NXec68qpyC0QAj0W_FNHDGtH_duXiec3xNrTiA2VX-yVF2BlCISK8y-kH3WVDCxnmvYeGYwufW6WYJzhJw4nW5zy6Z_WlK6bHPnv5sOa-BW7uZnZydlRVN61s2FlAe3Wqj0cYu3z-ZRTBXp1-rH88hBw6BLNgqsnbNhTVvsgrpyr8lbpteHpnJND4QmBs0Kaoc8Cd7GK0nzYk6AHexxlVCs0BXTAyEzqJ_iQfcZB_WSDFKBzNbQ9rhcVrIq4nIPmEPfHa-U9_bQTV-_pRqdF4CQPpbEath7ucMV8nmOA0Jbhtrq_XFY94TZJV5HqmGb9gSXdJzPoVF4lXIzdfkUGNXU_63XtU7CBLduvYZN39FCdTrTI9oVHg9yotvRf9klVBGLCYn5I12HWN0IVayslzF6pGLAEtCMFwDDIcGgzY79EzX3fg9DxwFnSN4oh_ftFyTeeMm9ZlQQ8KN747phJn-WKxfffJ61JrZji8SrmRIdEbuICwKtE_TdOCRJ0k_02zJ9Y40aQfv3k9V3uTQNiJHPvPykL5SmWJ7RwIPWoiml_39GYBZGFfDd2dfyA4hSfljruEtbt1ZLJC22jch5g4kdb3UexxFHub9hCWZ06vJySLBvZi6Ec-LChIQ2phTgDBzfy_fLisuHe3J1cGKyDyPQzPKa_-oDslE59dgDwRwKEWdGSNDKHsRa6Oqdz1WXZf2Z3wDOwICD7nZfowJ5pQsyFTsPK1s3hV9pKGMlxacvImVQmHDmuoQnsi1hnCKLYcktX09dZQWwRT1PLSVXWuriN80b8aFTGEI6yNXc8YTho_8U3JiZ5OZ5E1JeAoqfgRHbic6hRqLCWNAQIDVMzhifHpB7AbqQ0Arm_lREz7mZXwyDqsu4CfPFycfRK4wOl11LwWEsjpN2kUOZWuFrGtH_UATLFSZr-tuQpjirddPYS9Buq_l4xZNKE0FmJGaXPo8xgyncJC119o1Mzvlzs4kW8m-zpjq2_WO0-rSxAyXVBqIy9ZVPCe0L8VuSM6GFaCQESeUWo0Y4dHB9G0P9Rhfm2H_lEYyFca02RV-tg2AiHv9bqrmCzAaIxza6J6de8mR3DLQQVHrZFuk5YcUSzyaEM0X-Df4t-JSsxZzaqQljl3U-zBSYI57sitkpjRWkARsarjnzcZpaje0EKiNX1mxdZAjmo8EuvBMpkgX8RJpp42Bmr4_LzSFPXJ8LUbQN7ycM7xad9UWC9lo-fvzyWKJpxuMfaKwaBgqZec2Z9tOrcUJnubFgU3q2T40bNbiSSu0VlUCC_ExO-NfAI3qD84JPLrsnSwZBZlJvKOJy_6ycJUrCrJjma5r-oFjZ2lRzzcxiiNxsHi4p5o_A2UhjVPjXCPhSahIbRyA6jjHqaWtJA2fq6avx3z5Rt5bsZBZ6nob25wQNDzqqqNJsaOwO99xoRzBdhUpxBaFpSeU4vKHp6sz0s8hm0O8V2puPwcXtu72d8_vWcvoVklzI_7m3NhtCuo4l_KbiceFoneGwmJgKTbavkd75MpuDEK6qLP6hUyTEXR7Ffhu3KxJRttVzrg4erAZD2h0OAYAwa5SkXHZQaiCdEq_gAv6M6zL96mJb40BGOyWKitn99yoTG4QkopW8LWivUIz56nn_wrkGQWoHYpnVYjE1Imdv0CmR4pyA58G0AQlbsabRbWNeMkWQBYcgKoDL99zzq2U6dg9MOFv6o1DHsketzHjOp-T9XHZdN-T_X9mOM2qFGLloeovovD8GZRJHHfx3aKy7ec4ssGNvx3UT-Oej-YwzmVTVBTydKOTkNE7kojkuA5iQA7OME4utCO62YxhqzrWSMWhmU1uZf04XXwgeauUjNmkHgjuPcxh6K2B1nATW0A_T1FwxI-7eO6E0OMGT6My_TG9MANtUylWXtAUMG5tH_Yml0YE0Oz0W_URIUhJa_BPIhENac8GIUstSwOXuAsGCBuFszf0rJfnFZE2B5i6A6g6bMKaRjHtzyi2dlSGJXhwODkGXkNnNh07x1JhqT-GLFxlCK1W1PSkPnC2BBxXU57nFF4d_7PIR-HXQNNDQyrjCeKKrUBNRVHbisMomP0Pfw83JjHM54feItlbZav1ev83_iBeQ7r9TmNNoYsQS0jZg10OirPYvvd7HEc2bZhqmCyc9C_1YK6KzgiR_0g-U46eeJzVqoa3pN6x35cVvr0VyPfeioYIZm8b2vvYMIuuULQtOFONpn-C8vXCUqa5i2JweYwj_CODc4U28W_m1ZuZN5-4xJa4MIq3KJh3h--R-7VI7sV_6HB25U8j2JzkY3nEchMEonOfvRY1zpF02qbkDLrXcZoUbPymOXm-hup-Rf8MVDDiPuno_mDt8QSGXAEdDrGJFnKJHaxquT8caHRSJmx5pTcSMhYEBvWuSLmzu9gH5fdl3Ph707dD-2cN76sPZb08rZ6QUigwKes8CLZXysHhi1wowz2tetk1CsiBfzsU15adNnhsEHDw7CFiY6W3nYDJFUlZYEpmLLE2Jqdh95kN2rX1xBpqBtGGvNQWqpawBZLX5HMrAicufYF6dDSMii7HYPMWhagj_hEeYJogMaG05TWoq9wez0-gpbYoOjsd73HTiPuN0EHT5AbqKyyyO_1N_gDGJufQAAAAAAAAAAAAAAAAAACxMYICUp

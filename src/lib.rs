@@ -7,13 +7,23 @@
 //! # Example
 //!
 //! ```
-//! use supply_link_core::{DataFormat, Document, SignatureAlgorithm, SigningKey, Timestamp};
+//! use supply_link_core::{
+//!     ContentHash, DataFormat, Document, Metadata, SchemaReference, SignatureAlgorithm,
+//!     SigningKey, Timestamp,
+//! };
 //!
 //! # fn main() -> Result<(), supply_link_core::Error> {
+//! # let schema_hash = ContentHash::of(b"stands for a schema document");
 //! let key = SigningKey::generate(SignatureAlgorithm::MlDsa65)?;
-//! let signer = "admin@janesbakery".parse()?;
+//! let metadata = Metadata {
+//!     signer: "admin@janesbakery".parse()?,
+//!     timestamp: Timestamp::now(),
+//!     record_type: "product".parse()?,
+//!     schema: SchemaReference::Hash(schema_hash),
+//!     data_format: DataFormat::Json,
+//! };
 //! let data = br#"{"product":"widget"}"#;
-//! let document = Document::sign(DataFormat::Json, data, &signer, &Timestamp::now(), &key)?;
+//! let document = Document::sign(metadata, data, &key)?;
 //!
 //! // Another node receives the stored bytes and checks them.
 //! let received = Document::from_bytes(document.as_bytes())?;
@@ -28,17 +38,29 @@
 #![warn(missing_docs)]
 
 pub mod algorithm;
+pub mod authority;
+mod builtin_schemas;
 pub mod document;
 mod error;
 pub mod hash;
+pub mod names;
+pub mod notary;
 pub mod principal;
+pub mod records;
+pub mod registry;
+pub mod schema;
 pub mod signing;
 pub mod timestamp;
 
 pub use algorithm::{AlgorithmStatus, HashAlgorithm, SignatureAlgorithm};
-pub use document::{DataFormat, Document};
+pub use authority::{KnownRegistrations, RegistrationAuthority};
+pub use document::{DataFormat, Document, Metadata};
 pub use error::Error;
 pub use hash::ContentHash;
-pub use principal::PrincipalId;
+pub use names::PublicSuffixes;
+pub use notary::Notary;
+pub use principal::{OrganizationName, PrincipalId};
+pub use registry::{KeyStatus, Outcome, RegisteredKey, Registry};
+pub use schema::{RecordType, SchemaCheck, SchemaReference, SchemaSet};
 pub use signing::{PublicKey, Signature, SigningKey};
 pub use timestamp::Timestamp;

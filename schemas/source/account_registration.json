@@ -1,0 +1,49 @@
+{
+  "name": "account_registration",
+  "version": 1,
+  "description": "Adds an identity to an organization.",
+  "schema": {
+    "type": "object",
+    "required": [
+      "id",
+      "key",
+      "previous"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "id": {
+        "type": "string",
+        "maxLength": 320
+      },
+      "key": {
+        "type": "object",
+        "required": [
+          "algorithm",
+          "public_key"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "algorithm": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "public_key": {
+            "type": "string",
+            "maxLength": 16384,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        }
+      },
+      "previous": {
+        "type": "string",
+        "maxLength": 200,
+        "pattern": "^[a-z0-9-]+:[0-9a-f]+$"
+      }
+    }
+  }
+}

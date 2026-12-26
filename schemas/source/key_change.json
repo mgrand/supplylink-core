@@ -1,0 +1,89 @@
+{
+  "name": "key_change",
+  "version": 1,
+  "description": "Adds and invalidates key pairs of one identity.",
+  "schema": {
+    "type": "object",
+    "required": [
+      "id",
+      "previous"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "id": {
+        "type": "string",
+        "maxLength": 320
+      },
+      "previous": {
+        "type": "string",
+        "maxLength": 200,
+        "pattern": "^[a-z0-9-]+:[0-9a-f]+$"
+      },
+      "add": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 100,
+        "items": {
+          "type": "object",
+          "required": [
+            "algorithm",
+            "public_key"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "algorithm": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "public_key": {
+              "type": "string",
+              "maxLength": 16384,
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            }
+          }
+        }
+      },
+      "invalidate": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 100,
+        "items": {
+          "type": "object",
+          "required": [
+            "key",
+            "status"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "type": "string",
+              "maxLength": 200,
+              "pattern": "^[a-z0-9-]+:[0-9a-f]+$"
+            },
+            "status": {
+              "enum": [
+                "retired",
+                "compromised"
+              ]
+            },
+            "since": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        }
+      },
+      "invalidate_all": {
+        "enum": [
+          "retired",
+          "compromised"
+        ]
+      }
+    }
+  }
+}

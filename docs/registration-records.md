@@ -1,0 +1,106 @@
+# Registration Records
+
+These are the records that the core library uses to register organizations, identities
+and key pairs. The exact form of each is given by its schema in `schemas/source`.
+
+Each record is the JSON data of a signed document (decision 17). The document's
+envelope already gives the record type, the signer, the signing key and the time, so
+records do not repeat them.
+
+## Common Rules
+
+* A **hash** is text such as `sha-384:cb00…`. It refers to a document or a public key.
+* A **public key** is an object with `algorithm`, such as `ml-dsa-65`, and
+  `public_key`, the raw key in unpadded base64url. Except for recovery keys, it may also
+  have a `label` of up to 64 characters.
+* `previous` is the hash of the organization's previous record. An organization's
+  records therefore form a single history that starts with its registration. If two
+  administrators make changes at the same time, the first to land in the history chain
+  takes effect, and the other must be made again.
+* A record with an unknown field is rejected, so that a notary never confirms something
+  it does not understand.
+* Records, including labels, are public and permanent.
+
+## `organization_registration`
+
+Registers an organization or suborganization. The signer is its `admin` identity, and
+the document is signed with the recovery key.
+
+| Field | Required | Value |
+|---|---|---|
+| `organization` | Yes | The organization name, such as `janesbakery` |
+| `recovery_key` | Yes | The recovery public key, which must be the one that signed this document |
+| `admin_key` | Yes | The first administrator public key |
+| `parent_approval` | For suborganizations only | Hash of the parent's `suborganization_approval` |
+
+## `suborganization_approval`
+
+Made before the suborganization's registration, which refers to it. Signed by the
+parent's administrator.
+
+| Field | Required | Value |
+|---|---|---|
+| `organization` | Yes | The suborganization name, such as `east.janesbakery` |
+| `recovery_key` | Yes | Hash of the recovery key that the suborganization will use |
+| `previous` | Yes | The parent organization's previous record |
+
+## `suborganization_withdrawal`
+
+Withdraws an approval. Signed by the parent's administrator or recovery key.
+
+| Field | Required | Value |
+|---|---|---|
+| `approval` | Yes | Hash of the approval that is withdrawn |
+| `previous` | Yes | The parent organization's previous record |
+
+## `account_registration`
+
+Adds an identity to an organization. Signed by the organization's administrator. A
+notary is registered with this record, as an account of `notary` or one of its
+suborganizations.
+
+| Field | Required | Value |
+|---|---|---|
+| `id` | Yes | The new ID, such as `orders@janesbakery` |
+| `key` | Yes | The identity's public key |
+| `previous` | Yes | The organization's previous record |
+
+## `key_change`
+
+Adds and invalidates key pairs of one identity in a single step. Signed by the
+organization's administrator or recovery key. Afterward, an identity other than `admin`
+must not have more than one active key pair.
+
+| Field | Required | Value |
+|---|---|---|
+| `id` | Yes | The identity whose key pairs change |
+| `add` | No | List of new public keys |
+| `invalidate` | No | List of objects with `key` (hash), `status` (`retired` or `compromised`) and, for a compromised key, `since` (when the compromise may have begun) |
+| `invalidate_all` | No | `retired` or `compromised`. Invalidates every earlier key pair of the identity. Allowed only with the recovery key. |
+| `previous` | Yes | The organization's previous record |
+
+## `recovery_key_change`
+
+Replaces the recovery key. Signed with the current recovery key.
+
+| Field | Required | Value |
+|---|---|---|
+| `recovery_key` | Yes | The new recovery public key |
+| `previous` | Yes | The organization's previous record |
+
+## `receipt`
+
+Issued by a notary.
+
+| Field | Required | Value |
+|---|---|---|
+| `document` | Yes | Hash of the document that was received |
+| `received` | Yes | When the notary received it |
+| `confirms` | Yes | `registration` if the notary checked the document against all the registration rules, or `time` if it confirms only when the document was received |
+| `previous_receipt` | Except in the notary's first receipt | Hash of the notary's previous receipt, so that it cannot insert a backdated receipt later without being detected |
+
+## The First Notary
+
+No notary exists to issue a receipt for the first notary's own registration. The record
+that directly follows the registration of the `notary` organization is therefore accepted
+without a receipt. It must be an `account_registration`.

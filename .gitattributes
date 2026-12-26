@@ -1,2 +1,5 @@
 # Store and check out all text files with \n line endings on every platform.
 * text=auto eol=lf
+
+# Signed documents must keep exactly the bytes that were signed.
+schemas/signed/* -text
