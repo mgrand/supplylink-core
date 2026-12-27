@@ -71,6 +71,8 @@ pub enum Error {
     NameNotAllowed,
     /// The signer is not allowed to do this.
     NotAuthorized,
+    /// The ID can never belong to a notary.
+    NotANotaryId(PrincipalId),
     /// The parent organization has not approved the registration.
     NotApproved,
     /// The parent organization has withdrawn its approval.
@@ -146,6 +148,11 @@ impl fmt::Display for Error {
             Self::NameTaken => write!(f, "the name is already registered"),
             Self::NameNotAllowed => write!(f, "the name cannot be registered"),
             Self::NotAuthorized => write!(f, "the signer is not allowed to do this"),
+            Self::NotANotaryId(id) => write!(
+                f,
+                "{id} cannot be a notary. A notary's ID ends in \"@notary\" or \".notary\", and is \
+                 not reserved"
+            ),
             Self::NotApproved => write!(f, "the parent organization has not approved this"),
             Self::ApprovalWithdrawn => write!(f, "the parent organization withdrew its approval"),
             Self::UnknownSigner => write!(f, "the signer or its key is not registered"),

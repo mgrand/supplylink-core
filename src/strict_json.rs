@@ -9,6 +9,13 @@ use serde::de::{Deserialize, Deserializer, Error, MapAccess, SeqAccess, Visitor}
 /// 64-bit floating-point number can tell apart all numbers with this many digits.
 const MAX_DIGITS: usize = 15;
 
+/// The most digits that the exponent of a number may have. This only matters for zero, because
+/// other numbers with a longer exponent are too large or too close to zero.
+const MAX_EXPONENT_DIGITS: usize = 3;
+
+/// The most characters that a number may have in all. Only extra zeros can make it longer.
+const MAX_NUMBER_LENGTH: usize = 40;
+
 /// `serde_json` uses names that start with this for its own purposes when some of its
 /// features are enabled, and would then misread an object that contains one.
 const RESERVED_PREFIX: &str = "$serde_json::private::";
@@ -90,12 +97,19 @@ fn check_number(number: &[u8]) -> Result<(), &'static str> {
     let value = str::from_utf8(number)
         .ok()
         .and_then(|n| n.parse::<f64>().ok());
-    match value {
-        Some(value) if digits > 0 && !value.is_normal() => Err(
+    if digits > 0 && value.is_some_and(|value| !value.is_normal()) {
+        return Err(
             "a number in the JSON data is too large or too close to zero. Write it as text instead",
-        ),
-        _ => Ok(()),
+        );
     }
+    if number.len() > MAX_NUMBER_LENGTH {
+        return Err("a number in the JSON data has more than 40 characters. Remove extra zeros");
+    }
+    let exponent = number.iter().skip_while(|b| !b"eE".contains(b));
+    if exponent.filter(|b| b.is_ascii_digit()).count() > MAX_EXPONENT_DIGITS {
+        return Err("a number in the JSON data has an exponent of more than 3 digits");
+    }
+    Ok(())
 }
 
 /// Stands for a JSON value that has been checked.
@@ -241,6 +255,22 @@ mod tests {
                 reason.contains("too large or too close to zero"),
                 "{extreme}: {reason}"
             );
+        }
+        let zeros = |count| "0".repeat(count);
+        for good in ["0e999", "0E-999", "1e+007", &format!("0.{}", zeros(38))] {
+            assert_eq!(check(good), Ok(()), "{good}");
+        }
+        for exponent in ["0e1000", "-0.0E-1000", "1e0007", "0e99999999999999999999"] {
+            let reason = check(exponent).unwrap_err();
+            assert!(
+                reason.contains("exponent of more than 3 digits"),
+                "{exponent}: {reason}"
+            );
+        }
+        let (zero, one) = (format!("0.{}", zeros(39)), format!("0.{}1e501", zeros(500)));
+        for padded in [zero, one, format!("0e{}", zeros(100_000))] {
+            let reason = check(&padded).unwrap_err();
+            assert!(reason.contains("more than 40 characters"), "{reason}");
         }
         for malformed in ["01", "1.", ".5", "+1", "1e", "--1", "1-1", "-", "1e5.0"] {
             assert!(check(malformed).is_err(), "{malformed}");

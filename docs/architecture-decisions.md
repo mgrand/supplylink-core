@@ -925,6 +925,8 @@ BSON.
 * At most 10 of the patterns may be larger than 16 KB.
 * Look-ahead, look-behind, back-references and flags such as `(?i)` are not supported.
 
+Decision 57 limits the use of groups of Unicode characters.
+
 ### Reason
 A short pattern can need a lot of memory, and every node that uses a schema must load its
 patterns. With these limits, a schema's patterns needed about 8 MB in a test.
@@ -1209,6 +1211,8 @@ including schemas.
   zeros at the end do.
 * Apart from zero, a number must be in the normal range of a 64-bit floating-point number,
   which is about 2.3e-308 to 1.7e308, ignoring its sign.
+* An exponent may have at most 3 digits, and a whole number at most 40 characters. Only
+  numbers with extra zeros, and zeros with an enormous exponent, exceed these limits.
 * A field name may not start with `$serde_json::private::`, which a package that the library
   uses reserves for itself.
 
@@ -1218,6 +1222,7 @@ including schemas.
 | `1000000000000000` (16 digits) | No, but `1e15` is |
 | `0.000123456789012345` | Yes, because the zeros at the start do not count |
 | `0.30000000000000001` (17 digits) | No |
+| `0e99999` | No, but `0` is |
 | `"12345678901234567890"` | Yes, because it is text |
 
 ### Reason
@@ -1295,6 +1300,34 @@ difficult, so problems should be found early.
   make a newer version necessary.
 * CI does not run the tests on phones; see the to-do list.
 
+## 57. Patterns can use only Unicode's general categories
+
+* **Date:** 2026-12-27
+* **Status:** Accepted
+* **Adds to:** Decisions 40 and 50
+
+### Decision
+A pattern in a schema can refer to a group of Unicode characters only by the short name of a
+general category: `L` (letters), `M` (marks), `N` (numbers), `P` (punctuation), `S` (symbols),
+`Z` (separators) and their subcategories, such as `Lu` in `\p{Lu}`. All other groups are
+rejected, including those for one alphabet, such as `\p{Greek}`.
+
+### Reason
+New versions of Unicode add new groups, such as new alphabets. A node with an older version
+would reject a schema that a newer node accepts. The names of the general categories do not
+change.
+
+### Consequences
+* Schemas can use a range, such as `[α-ω]`, for the letters of one alphabet. A fixed list of
+  alphabets could be supported later.
+* **Known limit:** new versions of Unicode add characters to the categories. A node with an
+  older version can reject data with a new letter that a newer node accepts. This also affects
+  `\b`, which depends on what counts as a letter. It is rare, because it needs characters that
+  were added very recently.
+* A test fails when the pattern engine has a different version of Unicode. The library now
+  has version 16. An app can still have a newer pattern engine, because another package in it
+  may require one.
+
 ## Open Questions
 These have not been decided. Each will become a numbered entry when it is.
 
@@ -1311,6 +1344,8 @@ These have not been decided. Each will become a numbered entry when it is.
 * How should people store their recovery keys?
 * How large may the data of a document be? The answer depends on how documents are stored and
   sent.
+* How can nodes with different versions of Unicode agree about data that contains recently added
+  characters (decision 57)? This must be settled before the first release.
 * How does a node find newer documents that refer to a document it already has?
 * How is support for a new signature algorithm delivered to nodes without a complete
   software upgrade, and how is the new code trusted (decision 15)?
@@ -1343,16 +1378,25 @@ All of these must be done before the core library is released for the first time
   `src/authority.rs` (decision 25). Until then, new versions of the built-in schemas cannot
   be used.
 * Sign the built-in schemas again with the real key of `schemas@supply-link`
-  (decision 25). No automatic check covers this.
+  (decision 25), and put the hash of its public key in `SCHEMAS_KEY` in the tests of
+  `src/authority.rs`.
 * Update the embedded Public Suffix List for the last time, and the hash in its test. It must
   not change after the release until the history chain records which version applies
   (decision 51).
-* Run the release check, `cargo test -- --ignored`. It fails until both hashes are filled
-  in.
+* Settle how nodes with different versions of Unicode agree about data (decision 57).
+* Run the release check, `cargo test -- --ignored`. It fails until all three hashes are
+  filled in and the built-in schemas are signed with the real key.
 
 ## To Do
-These tasks have no planned date.
+These tasks have no planned date, except where a place in the order is given.
 
+* After the work on checking BSON data against schemas: replace the design of the history chain
+  with a hash table. Today every node must read the whole chain and keep what it learns in
+  memory. In a measurement, 1 million receipts needed about 5 GB of downloads and 105 MB of
+  memory, which is too much for a phone. The new design must still settle which of two
+  registrations came first, and whether a document existed before a key was compromised. Both
+  depend on the order of the chain today (decisions 20 to 23). Update "How the History Chain
+  Works" in `README.md` too.
 * Remove the built-in registration of the `notary` organization (decision 21) once the
   necessary registrations have been signed and the registration authority can get its
   starting point from elsewhere.
@@ -1361,8 +1405,6 @@ These tasks have no planned date.
 * Record new versions of the Public Suffix List in the history chain, and use the version that
   was in effect for each record (decision 51). The embedded list cannot be updated after the
   first release until this is done.
-* Confirm that the library builds for Android phones in CI. The job was written without being
-  able to try it, so it may need corrections.
 * Run the tests in CI on an emulator for Android phones.
 * Run the tests in CI on a simulator for iPhones.
 * Consider storing hashes from the history chain, or the root of the Merkle tree for shared

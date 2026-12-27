@@ -56,7 +56,8 @@ pub enum DataFormat {
     ///
     /// A number may have at most 15 digits, not counting zeros at the start or the exponent.
     /// Zeros at the end count. Apart from zero, it must be between about 2.3e-308 and
-    /// 1.7e308, ignoring its sign. Other numbers, such as long serial numbers, must be
+    /// 1.7e308, ignoring its sign. The exponent may have at most 3 digits, and the whole number
+    /// at most 40 characters. Other numbers, such as long serial numbers, must be
     /// written as text.
     Json,
     /// A binary BSON document. No object in it may repeat a field name.

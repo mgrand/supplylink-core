@@ -31,7 +31,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::builtin_schemas::{BuiltInSchema, ROOT_HASH, SCHEMAS};
-use crate::pattern_size::pattern_size;
+use crate::pattern_size::{Unsupported, pattern_size};
 use crate::{ContentHash, DataFormat, Document, Error, PrincipalId, schema_safety};
 
 /// The name of the record type of schemas for JSON.
@@ -427,16 +427,27 @@ impl PatternChecker {
                 "it has more than {MAX_PATTERNS} uses of \"pattern\". {SHARE}"
             )));
         }
-        let size = pattern.as_str().and_then(pattern_size);
-        let size = size.filter(|size| {
-            *size > MAX_PATTERN_SIZE || compile(&serde_json::json!({ "pattern": pattern })).is_ok()
-        });
-        let Some(size) = size else {
-            return invalid(
-                "is not a valid regular expression, or uses something that is not supported. \
-                 Look-ahead, look-behind, back-references and flags are not supported"
-                    .to_owned(),
-            );
+        let compiles = || compile(&serde_json::json!({ "pattern": pattern })).is_ok();
+        let size = match pattern_size(pattern.as_str().unwrap_or_default()) {
+            Ok(size) if size > MAX_PATTERN_SIZE || compiles() => size,
+            Err(Unsupported::Property) => {
+                return invalid(
+                    "uses a group of Unicode characters that is not supported. The supported \
+                     groups are the general categories L (letters), M (marks), N (numbers), P \
+                     (punctuation), S (symbols) and Z (separators), and their subcategories \
+                     such as Lu, as in \\p{Lu}. For the letters of one alphabet, use a range \
+                     such as [α-ω]"
+                        .to_owned(),
+                );
+            }
+            Ok(_) | Err(Unsupported::Syntax) => {
+                return invalid(
+                    "is not a valid regular expression, or uses something that is not \
+                     supported. Look-ahead, look-behind, back-references and flags are not \
+                     supported"
+                        .to_owned(),
+                );
+            }
         };
         if size > MAX_PATTERN_SIZE {
             return invalid(format!(
@@ -464,7 +475,10 @@ impl PatternChecker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Metadata, SignatureAlgorithm, SigningKey};
+    use base64::Engine;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+
+    use crate::{Metadata, PublicKey, SignatureAlgorithm, SigningKey};
 
     static KEY: LazyLock<SigningKey> =
         LazyLock::new(|| SigningKey::generate(SignatureAlgorithm::MlDsa65).unwrap());
@@ -534,6 +548,17 @@ mod tests {
             root.validator.as_ref().unwrap().validate(&data).unwrap();
             assert_eq!(set.check(&document), Ok(SchemaCheck::Conforms));
             assert_eq!(schema_safety::check(&data["schema"]), Ok(()));
+        }
+    }
+
+    #[test]
+    fn built_in_schemas_have_valid_signatures() {
+        let key = include_str!("../schemas/signed/public_key.txt").trim_end();
+        let key = URL_SAFE_NO_PAD.decode(key).unwrap();
+        let key = PublicKey::from_bytes(SignatureAlgorithm::MlDsa65, &key).unwrap();
+        for built_in in SCHEMAS {
+            let document = Document::from_bytes(built_in.document).unwrap();
+            assert_eq!(document.verify(&key), Ok(()), "{}", built_in.name);
         }
     }
 
@@ -724,6 +749,10 @@ mod tests {
                     r##"at "#/properties/code", "minLength" is 5 but "maxLength" is 2, so no text"##,
                 ),
                 (r#"{"minItems":1,"maxItems":0}"#, "so no array can conform"),
+                (
+                    r#"{"pattern":"^\\p{Greek}+$"}"#,
+                    r##"the pattern "^\\p{Greek}+$" at "#" uses a group of Unicode"##,
+                ),
                 (
                     r#"{"minimum":0.5,"maximum":-1}"#,
                     "so no number can conform",

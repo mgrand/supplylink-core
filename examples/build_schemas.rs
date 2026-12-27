@@ -1,4 +1,5 @@
-//! Signs the built-in schemas and writes their hashes into the library.
+//! Signs the built-in schemas and writes their hashes into the library. It also saves the public
+//! key, so that a test can check the signatures.
 //!
 //! Run this after changing a file in `schemas/source`:
 //!
@@ -15,6 +16,8 @@ use std::fmt::Write;
 use std::fs;
 use std::path::Path;
 
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use supply_link_core::{
     DataFormat, Document, Metadata, PrincipalId, SchemaReference, SignatureAlgorithm, SigningKey,
     Timestamp,
@@ -106,6 +109,11 @@ pub(crate) const SCHEMAS: &[BuiltInSchema] = &[
 {entries}];
 "
         ),
+    )?;
+    let public_key = URL_SAFE_NO_PAD.encode(key.public_key().as_bytes());
+    fs::write(
+        project.join("schemas/signed/public_key.txt"),
+        format!("{public_key}\n"),
     )?;
     println!("Built {} schemas", SCHEMAS.len());
     println!(

@@ -81,10 +81,15 @@ organization's administrator or recovery key. Afterward, an identity other than 
 must not have more than one active key pair.
 
 A change is rejected if it has no effect, if `invalidate` lists the same key pair twice, or if
-`invalidate` lists a key pair as retired while `invalidate_all` is `compromised`. A change to the `admin` identity that is signed by
-an administrator is also rejected if it retires a key pair and leaves no active one. An
-administrator can leave no active key pair only by declaring every remaining one
-compromised. The recovery key does not have this limit.
+`invalidate` lists a key pair as retired while `invalidate_all` is `compromised`.
+
+A key pair that is already compromised can be given an earlier `since`, but not a later one.
+The same `since` is allowed only when `invalidate_all` is `compromised`. It then keeps the key
+pair from being declared compromised from the beginning.
+
+A change to the `admin` identity that is signed by an administrator is also rejected if it
+retires a key pair and leaves no active one. An administrator can leave no active key pair only
+by declaring every remaining one compromised. The recovery key does not have this limit.
 
 | Field | Required | Value |
 |---|---|---|

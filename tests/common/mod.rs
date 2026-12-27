@@ -127,7 +127,7 @@ impl Network {
             notary_owner,
             supply_link,
             supply_link_registration,
-            notary: Notary::new(id("first@notary"), store([notary_key]), start.clone()),
+            notary: Notary::new(id("first@notary"), store([notary_key]), start.clone()).unwrap(),
             start,
             chain: Vec::new(),
         }

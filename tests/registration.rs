@@ -285,6 +285,59 @@ fn contradictory_key_change_is_rejected() {
 }
 
 #[test]
+fn compromised_key_can_keep_its_start_when_all_keys_are_compromised() {
+    for since in [2, 3, 4] {
+        for all in [None, Some(Compromised)] {
+            let mut network = Network::new();
+            let jane = network.join("janesbakery", 1);
+            let old_note = note("admin@janesbakery", &jane.admin);
+            network.record_time(&old_note, 2);
+            let stolen_from = |since| vec![invalidation(&jane.admin, Compromised, Some(since))];
+            network
+                .change_keys(&jane, &jane.recovery, 5, |c| {
+                    c.add = vec![record(&new_key())];
+                    c.invalidate = stolen_from(3);
+                })
+                .unwrap();
+            let result = network.change_keys(&jane, &jane.recovery, 6, |c| {
+                c.add = vec![record(&new_key())];
+                c.invalidate = stolen_from(since);
+                c.invalidate_all = all;
+            });
+            let expected = match (since, all) {
+                (4, _) => Err(Error::InvalidRecord(
+                    "the key was already declared compromised from an earlier time",
+                )),
+                (3, None) => Err(Error::InvalidRecord("the key is already invalidated")),
+                _ => Ok(()),
+            };
+            assert_eq!(result, expected, "{since} {all:?}");
+            // Only an earlier start puts the old note in doubt.
+            let is_good = network.registry().check_signer(&old_note).is_ok();
+            assert_eq!(is_good, since > 2, "{since} {all:?}");
+        }
+    }
+}
+
+#[test]
+fn notary_must_have_a_possible_id() {
+    let network = Network::new();
+    let create =
+        |name| Notary::new(id(name), store([new_key()]), network.registry().clone()).map(drop);
+    for name in ["first@notary", "unregistered@notary", "a@east.notary"] {
+        assert_eq!(create(name), Ok(()), "{name}");
+    }
+    for name in [
+        "admin@notary",
+        "info@east.notary",
+        "admin@janesbakery",
+        "a@notnotary",
+    ] {
+        assert_eq!(create(name), Err(Error::NotANotaryId(id(name))), "{name}");
+    }
+}
+
+#[test]
 fn new_approval_replaces_the_earlier_one() {
     let mut network = Network::new();
     let jane = network.join("janesbakery", 1);
@@ -1018,7 +1071,8 @@ fn suborganization_of_notary_can_register_notaries() {
         id("first@east.notary"),
         store([notary_key]),
         network.registry().clone(),
-    );
+    )
+    .unwrap();
     let jane = Owner::new("janesbakery");
     second.register(&jane.registration(None), &at(2)).unwrap();
     // After approval is withdrawn, its receipts are no longer accepted.

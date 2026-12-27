@@ -61,6 +61,13 @@ impl RegistrationAuthority for KnownRegistrations {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::builtin_schemas::SCHEMAS;
+
+    /// The hash of the real public key of `schemas@supply-link`.
+    ///
+    /// There is none until the key has been created. Until then, the built-in schemas are
+    /// signed with a throwaway key.
+    const SCHEMAS_KEY: Option<&str> = None;
 
     /// See "Before the First Release" in `docs/architecture-decisions.md`.
     #[test]
@@ -79,5 +86,21 @@ mod tests {
             "no built-in registration of {missing:?}"
         );
         assert_eq!(KnownRegistrations::built_in().hashes.len(), 2);
+    }
+
+    /// Another test checks the signatures themselves.
+    #[test]
+    #[ignore = "only for releases; fails until the built-in schemas have the real signature"]
+    fn release_has_schemas_signed_with_the_real_key() {
+        let real_key = SCHEMAS_KEY.expect("the hash of the real key is not filled in");
+        for schema in SCHEMAS {
+            let document = Document::from_bytes(schema.document).unwrap();
+            assert_eq!(
+                document.key().to_string(),
+                real_key,
+                "{} is not signed with the real key",
+                schema.name
+            );
+        }
     }
 }

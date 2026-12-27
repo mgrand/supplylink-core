@@ -322,6 +322,8 @@ impl Registry {
             .filter(|(hash, record)| self.is_suspect(hash, record))
             .map(|(hash, _)| hash)
             .collect();
+        // A record without a receipt comes first. It is the registration of the first notary,
+        // which was registered before the chain started, whatever its own timestamp says.
         records.sort_unstable_by_key(|hash| self.received.get(hash));
         records.into_iter().cloned().collect()
     }
@@ -662,9 +664,8 @@ impl Registry {
             return Err(Error::InvalidRecord("it invalidates the same key twice"));
         }
         let retires = |i: &Invalidation| i.status == InvalidationReason::Retired;
-        if record.invalidate_all == Some(InvalidationReason::Compromised)
-            && record.invalidate.iter().any(retires)
-        {
+        let all_compromised = record.invalidate_all == Some(InvalidationReason::Compromised);
+        if all_compromised && record.invalidate.iter().any(retires) {
             return Err(Error::InvalidRecord(
                 "it lists a key as retired but declares all keys compromised",
             ));
@@ -696,7 +697,17 @@ impl Registry {
                 (
                     KeyStatus::Invalidated(InvalidationReason::Compromised),
                     InvalidationReason::Compromised,
-                ) => key.valid_before.is_some_and(|old| before < old),
+                ) => {
+                    let old = key.valid_before.unwrap_or(Position::START);
+                    if before > old {
+                        return Err(Error::InvalidRecord(
+                            "the key was already declared compromised from an earlier time",
+                        ));
+                    }
+                    // Repeating the start has a purpose only if the key would otherwise be
+                    // declared compromised from the beginning.
+                    before < old || all_compromised
+                }
                 (KeyStatus::Invalidated(_), InvalidationReason::Retired) => false,
             };
             if !allowed {

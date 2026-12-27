@@ -50,6 +50,10 @@ Consumers should explain this before a person does it. A person who knows which 
 stolen, and when, can keep more documents valid by listing those keys individually with the
 time that the compromise may have begun.
 
+This also applies to keys that were declared compromised before. If they are not listed again
+with the same time, every document that was signed with them is put in doubt. Consumers should
+fill in the known times for the person.
+
 ## Reviewing What a Thief Did
 Declaring a key compromised does not undo the registration records that were signed with it.
 For example, an account that a thief registered keeps working until its key is invalidated.
