@@ -16,7 +16,7 @@
 //! | `signer` | The ID of the principal that says it signed the document |
 //! | `key` | The hash of the public key that verifies the signature |
 //! | `record_type` | The name of the record type; see [`RecordType`] |
-//! | `schema` | The hash of the validated schema for the data; see [`crate::schema`] |
+//! | `schema` | The hash of the document that contains the schema for the data; see [`crate::schema`] |
 //! | `data_format` | `JSON` or `BSON` |
 //!
 //! The document that is the schema for schemas has the `schema` value `root` instead of a
@@ -40,8 +40,8 @@ use serde_json::Value;
 
 use crate::schema::{RecordType, SchemaReference, is_root_schema};
 use crate::signing::check_active;
-use crate::strict_bson::is_strict_document;
-use crate::strict_json::is_strict_object;
+use crate::strict_bson::check_document;
+use crate::strict_json::check_object;
 use crate::{ContentHash, Error, PrincipalId, PublicKey, Signature, Signer, Timestamp};
 
 const DOCUMENT_TYPE: &str = "supply-link";
@@ -53,8 +53,16 @@ const SEPARATOR: u8 = b'.';
 #[non_exhaustive]
 pub enum DataFormat {
     /// JSON text. It must be an object, and no object in it may repeat a field name.
+    ///
+    /// A number may have at most 15 digits, not counting zeros at the start or the exponent.
+    /// Zeros at the end count. Apart from zero, it must be between about 2.3e-308 and
+    /// 1.7e308, ignoring its sign. Other numbers, such as long serial numbers, must be
+    /// written as text.
     Json,
     /// A binary BSON document. No object in it may repeat a field name.
+    ///
+    /// The types Undefined, DBPointer, Symbol, JavaScript, JavaScript with scope, MinKey and
+    /// MaxKey are not supported.
     Bson,
 }
 
@@ -76,19 +84,16 @@ impl DataFormat {
 
     /// Checks that the data is a well-formed object without repeated field names.
     fn check(self, data: &[u8]) -> Result<(), Error> {
-        let valid = match self {
-            Self::Json => is_strict_object(data),
-            Self::Bson => is_strict_document(data),
-        };
-        if valid {
-            Ok(())
-        } else {
-            Err(Error::MalformedDocument(
-                "the data is not in the stated format",
-            ))
+        match self {
+            Self::Json => check_object(data).map_err(Error::MalformedDocument),
+            Self::Bson => check_document(data),
         }
     }
 }
+
+/// The most bytes that an envelope may have. Anyone can send an envelope, because it is read
+/// before the signature is checked. An ordinary one has a few hundred bytes.
+const MAX_ENVELOPE_LENGTH: usize = 16 * 1024;
 
 /// The fields that are checked before the rest of the envelope is read.
 #[derive(Deserialize)]
@@ -132,6 +137,8 @@ pub struct Metadata {
 #[derive(Clone, PartialEq, Eq)]
 pub struct Document {
     bytes: Box<[u8]>,
+    /// The hash of the bytes, which is needed often.
+    hash: ContentHash,
     metadata: Metadata,
     key: ContentHash,
     data: Range<usize>,
@@ -176,6 +183,7 @@ impl Document {
         public_key.verify(&bytes, &signature)?;
         bytes.extend_from_slice(URL_SAFE_NO_PAD.encode(signature.as_bytes()).as_bytes());
         Ok(Self {
+            hash: ContentHash::of(&bytes),
             bytes: bytes.into(),
             metadata,
             key: fingerprint,
@@ -200,10 +208,10 @@ impl Document {
             return Err(Error::UnsupportedDocumentVersion(version));
         }
         let (envelope, envelope_end) = read_json_prefix::<Envelope>(bytes)?;
-        // Known fields cannot be repeated, but this also covers the others.
-        if !is_strict_object(&bytes[..envelope_end]) {
+        // Known fields cannot be repeated, but this also covers the others and their numbers.
+        if check_object(&bytes[..envelope_end]).is_err() {
             return Err(Error::MalformedDocument(
-                "the envelope repeats a field name",
+                "the envelope repeats a field name, or has a name or number that is not allowed",
             ));
         }
         let metadata = Metadata {
@@ -243,6 +251,7 @@ impl Document {
         let signature = Signature::from_bytes(algorithm, &signature)?;
         metadata.data_format.check(&bytes[data.clone()])?;
         Ok(Self {
+            hash: ContentHash::of(bytes),
             bytes: bytes.into(),
             metadata,
             key,
@@ -266,7 +275,7 @@ impl Document {
 
     /// The hash that identifies the document. It covers the signature too.
     pub fn hash(&self) -> ContentHash {
-        ContentHash::of(&self.bytes)
+        self.hash.clone()
     }
 
     /// The exact bytes to store.
@@ -335,9 +344,13 @@ fn read_json_prefix<T: DeserializeOwned>(bytes: &[u8]) -> Result<(T, usize), Err
     if bytes.first() != Some(&b'{') {
         return Err(malformed);
     }
-    let mut values = serde_json::Deserializer::from_slice(bytes).into_iter();
+    let start = &bytes[..bytes.len().min(MAX_ENVELOPE_LENGTH)];
+    let mut values = serde_json::Deserializer::from_slice(start).into_iter();
     match values.next() {
         Some(Ok(value)) => Ok((value, values.byte_offset())),
+        Some(Err(error)) if error.is_eof() && start.len() < bytes.len() => {
+            Err(Error::MalformedDocument("the envelope has more than 16 KB"))
+        }
         _ => Err(malformed),
     }
 }
@@ -511,8 +524,13 @@ mod tests {
     #[test]
     fn json_data_must_be_an_object_without_repeated_names() {
         let key = key();
-        let error = Error::MalformedDocument("the data is not in the stated format");
-        for data in ["42", "[1]", r#"{"price":5,"price":500}"#] {
+        let repeated = "the JSON data is malformed, repeats a field name or is nested too deeply";
+        for (data, reason) in [
+            ("42", "the JSON data is not an object"),
+            ("[1]", "the JSON data is not an object"),
+            (r#"{"price":5,"price":500}"#, repeated),
+        ] {
+            let error = Error::MalformedDocument(reason);
             let signed = sign(DataFormat::Json, data.as_bytes(), &key);
             assert_eq!(signed, Err(error.clone()));
             let text = format!("{}.{data}.ml-dsa-65:", envelope(&key));
@@ -539,6 +557,33 @@ mod tests {
     }
 
     #[test]
+    fn envelope_length_is_limited() {
+        let key = key();
+        let good = envelope(&key);
+        let too_long = Err(Error::MalformedDocument("the envelope has more than 16 KB"));
+        // The extra field and its punctuation take 7 bytes besides the filler.
+        let read = |length: usize, filler: &str| {
+            let filler = filler.repeat((length - good.len() - 7) / filler.len());
+            let envelope = good.replace('}', &format!(r#","x":"{filler}"}}"#));
+            read_with_envelope(&envelope, &key).map(drop)
+        };
+        assert_eq!(read(MAX_ENVELOPE_LENGTH, "a"), Ok(()));
+        assert_eq!(read(MAX_ENVELOPE_LENGTH + 1, "a"), too_long);
+        // The limit can be in the middle of a character.
+        for length in 0..3 {
+            assert_eq!(read(2 * MAX_ENVELOPE_LENGTH + length, "世"), too_long);
+        }
+        // The data can be longer.
+        let data = format!(r#"{{"x":"{}"}}"#, "a".repeat(2 * MAX_ENVELOPE_LENGTH));
+        let document = sign(DataFormat::Json, data.as_bytes(), &key).unwrap();
+        assert!(Document::from_bytes(document.as_bytes()).is_ok());
+        // An envelope that ends too early is damaged, not too long.
+        let damaged = Document::from_bytes(&good.as_bytes()[..good.len() - 1]).map(drop);
+        let malformed = Err(Error::MalformedDocument("malformed envelope"));
+        assert_eq!(damaged, malformed);
+    }
+
+    #[test]
     fn envelope_fields_cannot_be_repeated() {
         let key = key();
         let good = envelope(&key);
@@ -550,7 +595,7 @@ mod tests {
             assert_eq!(read(extra), Ok(()), "{extra}");
         }
         let repeated = Err(Error::MalformedDocument(
-            "the envelope repeats a field name",
+            "the envelope repeats a field name, or has a name or number that is not allowed",
         ));
         for extra in [
             r#""x":1,"x":2"#,

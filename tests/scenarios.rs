@@ -80,16 +80,14 @@ struct CakeSupplyChain {
 impl CakeSupplyChain {
     fn new() -> Self {
         let mut network = Network::new();
-        let validation = network.start_validation();
         let farm = network.join("greenfarm", 1);
         let mill = network.join("bobsflour", 1);
         let bakery = network.join("janesbakery", 1);
         let shop = network.join("cornershop", 1);
         let mut registry = network.registry().clone();
         let schema = schema_document("admin@greenfarm", &farm.admin, STEP_SCHEMA);
-        let schema = validation
-            .publish(&schema, &mut network, &mut registry)
-            .unwrap();
+        registry.add_schema(&schema).unwrap();
+        let schema = SchemaReference::Hash(schema.hash());
 
         let mut storage = Storage::default();
         let mut steps: Vec<ContentHash> = Vec::new();

@@ -11,17 +11,15 @@
 //! | `description` | Optional text for people |
 //! | `schema` | The schema, in a subset of JSON Schema draft 2020-12 |
 //!
-//! Ordinary documents do not refer to schema documents directly. A schema validator checks
-//! each schema document and produces a `validated_schema` document for it, which is signed
-//! by `schemas@supply-link`. The `schema` field of a document is the hash of a
-//! `validated_schema` document. See [`crate::SchemaValidator`].
+//! The `schema` field of a document is the hash of the document that contains its schema.
+//! Anyone can publish a schema. Every node checks a schema before using it, so that a harmful
+//! one cannot exhaust its memory or time. All nodes must reach the same result, so the rules
+//! belong to the version of the schema for schemas that a schema document refers to. New rules
+//! need a new version, and schemas that refer to an old version keep its rules.
 //!
-//! Two record types cannot use this mechanism, because it depends on them and no document
-//! can contain its own hash, even indirectly. Documents whose record type is `json_schema`
-//! or `validated_schema` therefore refer directly to schema documents that are built into
-//! the library.
-//!
-//! The library includes the schemas that it depends on, and trusts them by hash.
+//! The schema for schemas cannot refer to itself, because no document can contain its own
+//! hash. Its `schema` field is `root`. The library includes it and the other schemas that it
+//! depends on, and trusts them by hash.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -33,7 +31,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::builtin_schemas::{BuiltInSchema, ROOT_HASH, SCHEMAS};
-use crate::records::{Record, ValidatedSchema};
+use crate::pattern_size::pattern_size;
 use crate::{ContentHash, DataFormat, Document, Error, PrincipalId, schema_safety};
 
 /// The name of the record type of schemas for JSON.
@@ -41,17 +39,16 @@ const JSON_SCHEMA: &str = "json_schema";
 /// The name of the record type of schemas for BSON.
 const BSON_SCHEMA: &str = "bson_schema";
 const ROOT: &str = "root";
-/// The record types that the schema mechanism depends on. Their documents refer directly
-/// to built-in schema documents.
-const MECHANISM: &[&str] = &[JSON_SCHEMA, ValidatedSchema::TYPE];
-
 /// The most bytes that the data of a schema document may have.
 const MAX_SCHEMA_SIZE: usize = 64 * 1024;
-/// The limit on the size of a compiled pattern in a schema, in bytes. The pattern engine
-/// can use several times as much memory as this.
-const MAX_PATTERN_SIZE: usize = 128 * 1024;
-/// The size above which a compiled pattern counts as large, in bytes.
-const LARGE_PATTERN_SIZE: usize = 16 * 1024;
+/// The largest size that a pattern in a schema may have, as calculated by [`pattern_size`].
+const MAX_PATTERN_SIZE: u64 = 128 * 1024;
+/// The size above which a pattern counts as large.
+const LARGE_PATTERN_SIZE: u64 = 16 * 1024;
+/// The limit that the pattern engine applies by its own measure, in bytes. This is far more
+/// than it needs for any pattern that the other limits allow, so it never decides whether a
+/// schema is acceptable.
+const ENGINE_LIMIT: usize = 8 * 1024 * 1024;
 /// The most large patterns that a schema may have.
 const MAX_LARGE_PATTERNS: usize = 10;
 /// The most patterns that a schema may have, including large ones.
@@ -106,8 +103,7 @@ impl FromStr for RecordType {
 pub enum SchemaReference {
     /// The document is the schema for schemas. Only one such document is valid.
     Root,
-    /// The hash of a `validated_schema` document, or of a built-in schema document if the
-    /// document's record type is `json_schema` or `validated_schema`.
+    /// The hash of the document that contains the schema.
     Hash(ContentHash),
 }
 
@@ -140,8 +136,7 @@ pub(crate) fn is_root_schema(stored_bytes: &[u8]) -> bool {
 /// schema.
 pub(crate) fn built_in_schema(record_type: &str) -> Option<ContentHash> {
     let schema = SCHEMAS.iter().find(|s| s.name == record_type)?;
-    let hash = schema.validated.map_or(schema.hash, |(hash, _)| hash);
-    Some(hash.parse().expect("built-in hashes are valid"))
+    Some(schema.hash.parse().expect("built-in hashes are valid"))
 }
 
 /// Checks JSON data against the built-in schema for a record type.
@@ -150,11 +145,6 @@ pub(crate) fn check_built_in(record_type: &str, data: &[u8]) -> Result<(), Error
     let schema = BUILT_IN.schemas.values().find(|s| s.name.0 == record_type);
     let schema = schema.expect("every record has a built-in schema");
     check_json(schema.validator.as_ref().expect("records are JSON"), data)
-}
-
-/// The principal that signs `validated_schema` documents.
-pub(crate) fn validator_id() -> PrincipalId {
-    "schemas@supply-link".parse().expect("the ID is valid")
 }
 
 /// The result of checking a document against its schema.
@@ -193,39 +183,16 @@ struct Schema {
 
 /// The schemas that are available for checking documents.
 #[derive(Clone)]
-pub struct SchemaSet {
-    /// Schemas by the hashes of their schema documents.
+pub(crate) struct SchemaSet {
+    /// Schemas by the hashes of their documents.
     schemas: HashMap<ContentHash, Schema>,
-    /// The hashes of schema documents by those of the `validated_schema` documents.
-    validated: HashMap<ContentHash, ContentHash>,
-}
-
-impl fmt::Debug for SchemaSet {
-    /// Gives only the name and version of each schema.
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut schemas: Vec<_> = self
-            .schemas
-            .values()
-            .map(|s| (&s.name.0, s.version))
-            .collect();
-        schemas.sort_unstable();
-        f.write_str("SchemaSet ")?;
-        f.debug_list().entries(schemas).finish()
-    }
-}
-
-impl Default for SchemaSet {
-    fn default() -> Self {
-        Self::new()
-    }
 }
 
 impl SchemaSet {
     /// Creates a set that contains the built-in schemas.
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let mut set = Self {
             schemas: HashMap::new(),
-            validated: HashMap::new(),
         };
         for built_in in SCHEMAS {
             set.add_built_in(built_in)
@@ -237,7 +204,7 @@ impl SchemaSet {
     fn add_built_in(&mut self, built_in: &BuiltInSchema) -> Result<(), Error> {
         let document = Document::from_bytes(built_in.document)?;
         let hash = document.hash();
-        let schema = read(&document, true)?;
+        let schema = read(&document, &read_data(&document)?, true)?;
         // A trusted hash is only good for the purpose that it was listed for.
         if hash.to_string() != built_in.hash
             || document.schema().to_string() != built_in.schema
@@ -245,61 +212,23 @@ impl SchemaSet {
         {
             return Err(Error::UntrustedSchema(schema.name));
         }
-        if let Some((validated_hash, bytes)) = built_in.validated {
-            let validated = Document::from_bytes(bytes)?;
-            if validated.hash().to_string() != validated_hash
-                || self.read_validated(&validated)?.schema_document != hash
-            {
-                return Err(Error::UntrustedSchema(schema.name));
-            }
-            self.validated.insert(validated.hash(), hash.clone());
-        }
         self.schemas.insert(hash, schema);
         Ok(())
     }
 
-    /// Makes a validated schema available for checking documents.
-    ///
-    /// The caller must already have checked the signature of the `validated_schema`
-    /// document. It vouches for the schema document, so that needs no further checks.
-    pub(crate) fn add(&mut self, validated: &Document, schema: &Document) -> Result<(), Error> {
-        let details = self.read_validated(validated)?;
-        let hash = schema.hash();
-        if details.schema_document != hash {
-            return Err(Error::InvalidSchema(
-                "the validated schema is a different document".to_owned(),
-            ));
+    /// Checks a schema document and makes it available for checking other documents. The
+    /// caller must already have checked its signature.
+    pub(crate) fn add(&mut self, document: &Document) -> Result<(), Error> {
+        let hash = document.hash();
+        if !self.schemas.contains_key(&hash) {
+            let schema = self.read_new(document)?;
+            self.schemas.insert(hash, schema);
         }
-        let new = match self.schemas.get(&hash) {
-            Some(_) => None,
-            None => Some(read(schema, false)?),
-        };
-        // Check this even if the schema is already available, so that all nodes agree.
-        let schema = new.as_ref().unwrap_or_else(|| &self.schemas[&hash]);
-        if schema.name != details.name || schema.version != details.version {
-            return Err(Error::InvalidSchema(
-                "the name or version is not the one that was validated".to_owned(),
-            ));
-        }
-        if let Some(schema) = new {
-            self.schemas.insert(hash.clone(), schema);
-        }
-        self.validated.insert(validated.hash(), hash);
         Ok(())
     }
 
-    fn read_validated(&self, document: &Document) -> Result<ValidatedSchema, Error> {
-        let details = ValidatedSchema::read(document)?;
-        let _ = self.check(document)?;
-        if *document.signer() != validator_id() {
-            return Err(Error::NotAuthorized);
-        }
-        Ok(details)
-    }
-
-    /// Decides whether a schema document is valid and safe to use. The caller must already
-    /// have checked its signature. Returns the schema's name and version.
-    pub(crate) fn validate(&self, document: &Document) -> Result<(RecordType, u64), Error> {
+    /// Reads a schema document that is not built in, if it is valid and safe to use.
+    fn read_new(&self, document: &Document) -> Result<Schema, Error> {
         let invalid = |reason: &str| Error::InvalidSchema(reason.to_owned());
         if document.data().len() > MAX_SCHEMA_SIZE {
             return Err(Error::InvalidSchema(format!(
@@ -309,10 +238,11 @@ impl SchemaSet {
             )));
         }
         let data = read_data(document)?;
-        let _ = self.check(document)?;
+        // This has clearer messages than the schema for schemas, so it comes first.
         schema_safety::check(&data.schema)?;
+        let _ = self.check(document)?;
         check_patterns(&data.schema)?;
-        let schema = read(document, false)?;
+        let schema = read(document, &data, false)?;
 
         match data.previous {
             Some(previous) => {
@@ -336,36 +266,17 @@ impl SchemaSet {
             }
             None => {}
         }
-        Ok((schema.name, schema.version))
-    }
-
-    /// The hash of the schema document that a `validated_schema` document vouches for, if
-    /// the schema is not built in.
-    pub(crate) fn needs_approval(&self, validated: &ContentHash) -> Option<&ContentHash> {
-        let hash = self.validated.get(validated)?;
-        (!self.schemas[hash].built_in).then_some(hash)
-    }
-
-    /// Whether the schema for this value of a document's `schema` field is available.
-    pub fn contains(&self, reference: &ContentHash) -> bool {
-        self.validated.contains_key(reference) || self.schemas.contains_key(reference)
+        Ok(schema)
     }
 
     /// Checks a document against the schema that it refers to. This does not verify the
     /// document's signature.
-    pub fn check(&self, document: &Document) -> Result<SchemaCheck, Error> {
+    pub(crate) fn check(&self, document: &Document) -> Result<SchemaCheck, Error> {
         let record_type = document.record_type();
-        let is_mechanism = MECHANISM.contains(&record_type.as_str());
         let schema = match document.schema() {
             // Reading the document established that it is the built-in one.
             SchemaReference::Root => return Ok(SchemaCheck::Conforms),
-            SchemaReference::Hash(hash) if is_mechanism => self.schemas.get(hash),
-            SchemaReference::Hash(hash) => {
-                if self.schemas.contains_key(hash) {
-                    return Err(Error::SchemaNotValidated);
-                }
-                self.validated.get(hash).and_then(|h| self.schemas.get(h))
-            }
+            SchemaReference::Hash(hash) => self.schemas.get(hash),
         };
         let schema = schema.ok_or_else(|| Error::UnknownSchema(document.schema().clone()))?;
         if schema.name != *record_type {
@@ -374,7 +285,7 @@ impl SchemaSet {
                 schema.name
             )));
         }
-        // Only a later version of a built-in schema can have been validated with its name.
+        // Only a later version of a built-in schema can have been added with its name.
         if !schema.built_in && built_in_schema(schema.name.as_str()).is_some() {
             return Err(Error::UnsupportedSchemaVersion {
                 record_type: schema.name.clone(),
@@ -403,8 +314,8 @@ fn read_data(document: &Document) -> Result<SchemaData, Error> {
     serde_json::from_slice(document.data()).map_err(|e| Error::InvalidSchema(e.to_string()))
 }
 
-fn read(document: &Document, built_in: bool) -> Result<Schema, Error> {
-    let data = read_data(document)?;
+/// Prepares a schema for use. The data is that of the document.
+fn read(document: &Document, data: &SchemaData, built_in: bool) -> Result<Schema, Error> {
     let is_json = document.record_type().as_str() == JSON_SCHEMA;
     Ok(Schema {
         name: data.name.parse()?,
@@ -426,18 +337,12 @@ fn parse_json(data: &[u8]) -> Result<Value, Error> {
 }
 
 fn compile(schema: &Value) -> Result<Validator, Error> {
-    compile_with(schema, MAX_PATTERN_SIZE).map_err(|e| Error::InvalidSchema(describe(&e)))
-}
-
-fn compile_with(
-    schema: &Value,
-    max_pattern_size: usize,
-) -> Result<Validator, ValidationError<'static>> {
     // This pattern engine takes linear time, so a pattern cannot be made to run forever.
     jsonschema::options()
         .with_draft(Draft::Draft202012)
-        .with_pattern_options(PatternOptions::regex().size_limit(max_pattern_size))
+        .with_pattern_options(PatternOptions::regex().size_limit(ENGINE_LIMIT))
         .build(schema)
+        .map_err(|e| Error::InvalidSchema(describe(&e)))
 }
 
 /// Describes a problem and where in the data it is. The description may quote the data, so
@@ -508,8 +413,6 @@ impl PatternChecker {
         const SHRINK: &str = "use smaller repetition counts, such as {1,20} in place of \
                               {1,200}, limit the length with \"maxLength\" instead, or use \
                               ranges such as [a-z] in place of classes such as \\w and \\p{L}";
-        let schema = serde_json::json!({ "pattern": pattern });
-        let fits = |size| compile_with(&schema, size).is_ok();
         let invalid = |problem: String| {
             Err(Error::InvalidSchema(format!(
                 "the pattern {} at {} {problem}",
@@ -524,29 +427,32 @@ impl PatternChecker {
                 "it has more than {MAX_PATTERNS} uses of \"pattern\". {SHARE}"
             )));
         }
-        if fits(LARGE_PATTERN_SIZE) {
-            return Ok(());
+        let size = pattern.as_str().and_then(pattern_size);
+        let size = size.filter(|size| {
+            *size > MAX_PATTERN_SIZE || compile(&serde_json::json!({ "pattern": pattern })).is_ok()
+        });
+        let Some(size) = size else {
+            return invalid(
+                "is not a valid regular expression, or uses something that is not supported. \
+                 Look-ahead, look-behind, back-references and flags are not supported"
+                    .to_owned(),
+            );
+        };
+        if size > MAX_PATTERN_SIZE {
+            return invalid(format!(
+                "has a size of more than {} KB. The size is an estimate of the memory that it \
+                 needs. To make it smaller, {SHRINK}",
+                MAX_PATTERN_SIZE / 1024
+            ));
         }
-        if !fits(MAX_PATTERN_SIZE) {
-            return if fits(16 * MAX_PATTERN_SIZE) {
-                invalid(format!(
-                    "needs more than {} KB once it is prepared for use. To make it smaller, \
-                     {SHRINK}",
-                    MAX_PATTERN_SIZE / 1024
-                ))
-            } else {
-                invalid(
-                    "is not a valid regular expression, or is far too large. Look-ahead, \
-                     look-behind and back-references are not supported"
-                        .to_owned(),
-                )
-            };
+        if size <= LARGE_PATTERN_SIZE {
+            return Ok(());
         }
         self.large_count += 1;
         if self.large_count > MAX_LARGE_PATTERNS {
             return invalid(format!(
-                "is large, which means that it needs more than {} KB once it is prepared for \
-                 use. At most {MAX_LARGE_PATTERNS} patterns in a schema may be large. {SHARE}. \
+                "is large, which means that its size is more than {} KB. The size is an \
+                 estimate of the memory that it needs. At most {MAX_LARGE_PATTERNS} patterns in a schema may be large. {SHARE}. \
                  To make it smaller, {SHRINK}",
                 LARGE_PATTERN_SIZE / 1024
             ));
@@ -616,35 +522,18 @@ mod tests {
         SCHEMAS.iter().find(|s| s.name == name).unwrap()
     }
 
-    /// Validates a schema document as a schema validator would, and adds it.
-    fn validate_and_add(set: &mut SchemaSet, schema: &Document) -> Result<ContentHash, Error> {
-        let (name, version) = set.validate(schema)?;
-        let record = ValidatedSchema {
-            schema_document: schema.hash(),
-            name,
-            version,
-        };
-        let validated = record.sign(&validator_id(), schema.timestamp(), &*KEY)?;
-        set.add(&validated, schema)?;
-        Ok(validated.hash())
-    }
-
     #[test]
     fn built_in_schemas_conform_to_their_own_schemas() {
         let set = SchemaSet::new();
         let root = &set.schemas[&ROOT_HASH.parse().unwrap()];
         for built_in in SCHEMAS {
             let document = Document::from_bytes(built_in.document).unwrap();
-            assert_eq!(*document.signer(), validator_id());
+            assert_eq!(document.signer().to_string(), "schemas@supply-link");
             // Check even the root against itself, which `check` takes for granted.
             let data = parse_json(document.data()).unwrap();
             root.validator.as_ref().unwrap().validate(&data).unwrap();
             assert_eq!(set.check(&document), Ok(SchemaCheck::Conforms));
             assert_eq!(schema_safety::check(&data["schema"]), Ok(()));
-            assert_eq!(
-                built_in.validated.is_none(),
-                MECHANISM.contains(&built_in.name)
-            );
         }
     }
 
@@ -670,7 +559,6 @@ mod tests {
     fn trusted_hash_cannot_be_reused_for_another_purpose() {
         let mut set = SchemaSet::new();
         let receipt = built_in("receipt");
-        let validated = built_in("key_change").validated;
         for misused in [
             BuiltInSchema {
                 name: "key_change",
@@ -680,10 +568,6 @@ mod tests {
                 schema: ROOT,
                 ..*receipt
             },
-            BuiltInSchema {
-                validated,
-                ..*receipt
-            },
         ] {
             let result = set.add_built_in(&misused);
             assert!(matches!(result, Err(Error::UntrustedSchema(_))));
@@ -691,18 +575,10 @@ mod tests {
     }
 
     #[test]
-    fn debug_output_lists_names_and_versions() {
-        let output = format!("{:?}", SchemaSet::new());
-        assert!(output.starts_with(r#"SchemaSet [("account_registration", 1), "#));
-        assert_eq!(output.matches(", 1)").count(), SCHEMAS.len());
-        assert!(output.len() < 400, "{output}");
-    }
-
-    #[test]
     fn anyone_can_add_a_record_type() {
         let mut set = SchemaSet::new();
         let schema = schema_document("admin@a", &product_schema());
-        let hash = validate_and_add(&mut SchemaSet::new(), &schema).unwrap();
+        let hash = schema.hash();
         let product = |hash: &ContentHash, data: &str| {
             document(
                 "admin@b",
@@ -715,10 +591,13 @@ mod tests {
         let good = r#"{"sku":"ABC"}"#;
         assert_eq!(
             set.check(&product(&hash, good)),
-            Err(Error::UnknownSchema(SchemaReference::Hash(hash)))
+            Err(Error::UnknownSchema(SchemaReference::Hash(hash.clone())))
         );
 
-        let hash = validate_and_add(&mut set, &schema).unwrap();
+        // Adding it again has no effect.
+        for _ in 0..2 {
+            assert_eq!(set.add(&schema), Ok(()));
+        }
         assert_eq!(set.check(&product(&hash, good)), Ok(SchemaCheck::Conforms));
         for data in ["{}", r#"{"sku":"abc"}"#, r#"{"sku":[]}"#] {
             let result = set.check(&product(&hash, data));
@@ -737,12 +616,6 @@ mod tests {
             b"\x05\0\0\0\0",
         );
         assert!(matches!(set.check(&bson), Err(Error::SchemaViolation(_))));
-
-        // Referring to the schema document itself is not allowed.
-        assert_eq!(
-            set.check(&product(&schema.hash(), good)),
-            Err(Error::SchemaNotValidated)
-        );
     }
 
     #[test]
@@ -751,7 +624,7 @@ mod tests {
         let validate = |schema: Value| {
             let mut data = product_schema();
             data["schema"] = schema;
-            set.validate(&schema_document("admin@a", &data))
+            set.read_new(&schema_document("admin@a", &data)).map(drop)
         };
         for schema in [
             r##"{"$ref":"#/$defs/a","$defs":{"a":{"$ref":"#/$defs/a"}}}"##,
@@ -789,7 +662,7 @@ mod tests {
                 DataFormat::Json,
                 data.to_string().as_bytes(),
             );
-            set.validate(&schema).map_err(|e| e.to_string())
+            set.read_new(&schema).map(drop).map_err(|e| e.to_string())
         };
         let many = |count: usize, pattern: &str| -> Value {
             let field = serde_json::json!({ "pattern": pattern });
@@ -805,7 +678,7 @@ mod tests {
                 (r#"{"items":{"pattern":"^(?=a)"}}"#, "Look-ahead"),
                 (
                     r#"{"anyOf":[{"pattern":"^(a{90}){90}$"}]}"#,
-                    r##"at "#/anyOf/0" needs more than 128 KB"##,
+                    r##"at "#/anyOf/0" has a size of more than 128 KB"##,
                 ),
                 (
                     r#"{"$defs":{"unused":{"additionalProperties":{"pattern":"("}}}}"#,
@@ -843,7 +716,7 @@ mod tests {
                     DataFormat::Json,
                     data.to_string().as_bytes(),
                 );
-                set.validate(&schema).map_err(|e| e.to_string())
+                set.read_new(&schema).map(drop).map_err(|e| e.to_string())
             };
             for (schema, expected) in [
                 (
@@ -856,8 +729,27 @@ mod tests {
                     "so no number can conform",
                 ),
                 (
-                    r#"{"minimum":9007199254740993,"maximum":9007199254740992}"#,
+                    r#"{"minimum":999999999999999,"maximum":999999999999998}"#,
                     "so no number can conform",
+                ),
+                (
+                    r##"{"$ref":"#/$defs/a-b","$defs":{"a":{}}}"##,
+                    r##""#" has or uses a definition with the name "a-b". The name"##,
+                ),
+                (
+                    r#"{"$defs":{"homeAddress":{}}}"#,
+                    r#"with the name "homeAddress""#,
+                ),
+                (r#"{"$defs":{"_a":{}}}"#, "must start with a letter"),
+                (r#"{"$defs":{"2a":{}}}"#, "must start with a letter"),
+                (r#"{"$defs":{"":{}}}"#, "must start with a letter"),
+                (
+                    r#"{"items":{"$defs":{"a b":{}}}}"#,
+                    r##""#/items" has or uses"##,
+                ),
+                (
+                    r#"{"$ref":"https://example.com/a"}"#,
+                    r##"must have the form "#/$defs/name""##,
                 ),
                 // Definitions that nothing uses.
                 (
@@ -892,8 +784,14 @@ mod tests {
                 // Fields with these names are not limits.
                 r#"{"properties":{"minimum":{"minimum":5},"maximum":{"maximum":2}}}"#,
                 r##"{"$defs":{"tree":{"items":{"$ref":"#/$defs/tree"}}}}"##,
+                r##"{"$ref":"#/$defs/address_v2","$defs":{"address_v2":{}}}"##,
             ] {
                 assert!(validate(schema).is_ok(), "{schema}");
+            }
+            for (length, is_allowed) in [(64, true), (65, false)] {
+                let name = "a".repeat(length);
+                let schema = format!(r##"{{"$ref":"#/$defs/{name}","$defs":{{"{name}":{{}}}}}}"##);
+                assert_eq!(validate(&schema).is_ok(), is_allowed);
             }
         }
     }
@@ -902,7 +800,7 @@ mod tests {
     fn new_versions_must_follow_the_previous_one() {
         let mut set = SchemaSet::new();
         let first = schema_document("schemas@a", &product_schema());
-        let first_hash = validate_and_add(&mut set, &first).unwrap();
+        set.add(&first).unwrap();
         let next = |signer: &str, name: &str, version: u64| {
             let mut data = product_schema();
             data["name"] = name.into();
@@ -916,11 +814,17 @@ mod tests {
             next("schemas@a", "order", 2),
             next("schemas@a", "product", 1),
         ] {
-            assert!(matches!(set.validate(&bad), Err(Error::InvalidSchema(_))));
+            assert!(matches!(set.add(&bad), Err(Error::InvalidSchema(_))));
         }
         let second = next("schemas@a", "product", 2);
-        let second_hash = validate_and_add(&mut set, &second).unwrap();
-        for hash in [&first_hash, &second_hash] {
+        // The previous version must be available.
+        let previous = SchemaReference::Hash(first.hash());
+        assert_eq!(
+            SchemaSet::new().add(&second),
+            Err(Error::UnknownSchema(previous))
+        );
+        set.add(&second).unwrap();
+        for hash in [&first.hash(), &second.hash()] {
             let data = br#"{"sku":"A"}"#;
             let product = document("admin@b", "product", hash, DataFormat::Json, data);
             assert_eq!(set.check(&product), Ok(SchemaCheck::Conforms));
@@ -932,12 +836,13 @@ mod tests {
         let mut set = SchemaSet::new();
         let mut data = json(r#"{"name":"receipt","version":2,"schema":{}}"#);
         let untrusted = Err(Error::UntrustedSchema("receipt".parse().unwrap()));
-        assert_eq!(set.validate(&schema_document("admin@a", &data)), untrusted);
+        assert_eq!(set.add(&schema_document("admin@a", &data)), untrusted);
 
         data["previous"] = built_in("receipt").hash.into();
-        assert!(set.validate(&schema_document("admin@a", &data)).is_err());
+        assert!(set.add(&schema_document("admin@a", &data)).is_err());
         let newer = schema_document("schemas@supply-link", &data);
-        let hash = validate_and_add(&mut set, &newer).unwrap();
+        set.add(&newer).unwrap();
+        let hash = newer.hash();
         assert_eq!(
             set.check(&document("a@b", "receipt", &hash, DataFormat::Json, b"{}")),
             Err(Error::UnsupportedSchemaVersion {
@@ -948,58 +853,41 @@ mod tests {
     }
 
     #[test]
-    fn validated_schema_must_match_the_schema_document() {
+    fn new_version_can_change_the_data_format() {
         let mut set = SchemaSet::new();
-        let schema = schema_document("admin@a", &product_schema());
-        let record = ValidatedSchema {
-            schema_document: schema.hash(),
-            name: "product".parse().unwrap(),
-            version: 1,
+        let add = |set: &mut SchemaSet, format, data: &str| {
+            let root = built_in_schema(format).unwrap();
+            let schema = document("admin@a", format, &root, DataFormat::Json, data.as_bytes());
+            set.add(&schema).unwrap();
+            schema.hash()
         };
-        let sign = |record: &ValidatedSchema, signer: &str| {
-            record
-                .sign(&signer.parse().unwrap(), schema.timestamp(), &*KEY)
-                .unwrap()
-        };
-        let by_stranger = sign(&record, "admin@a");
-        assert_eq!(set.add(&by_stranger, &schema), Err(Error::NotAuthorized));
-        for wrong in [
-            ValidatedSchema {
-                version: 2,
-                ..record.clone()
-            },
-            ValidatedSchema {
-                name: "order".parse().unwrap(),
-                ..record.clone()
-            },
-            ValidatedSchema {
-                schema_document: ContentHash::of(b""),
-                ..record.clone()
-            },
-        ] {
-            let result = set.add(&sign(&wrong, "schemas@supply-link"), &schema);
-            assert!(matches!(result, Err(Error::InvalidSchema(_))));
-        }
-        let good = sign(&record, "schemas@supply-link");
-        assert_eq!(set.add(&good, &schema), Ok(()));
+        let first = add(
+            &mut set,
+            JSON_SCHEMA,
+            r#"{"name":"product","version":1,"schema":{"type":"object"}}"#,
+        );
+        let second = format!(
+            r#"{{"name":"product","version":2,"previous":"{first}","schema":{{"bsonType":"object"}}}}"#
+        );
+        let second = add(&mut set, BSON_SCHEMA, &second);
 
-        // The name and version are checked even if the schema is already available.
-        let receipt = Document::from_bytes(built_in("receipt").document).unwrap();
-        for (schema, name, version) in [
-            (&schema, "product", 2),
-            (&schema, "order", 1),
-            (&receipt, "receipt", 2),
-            (&receipt, "order", 1),
-        ] {
-            let wrong = ValidatedSchema {
-                schema_document: schema.hash(),
-                name: name.parse().unwrap(),
-                version,
+        let check = |schema, format| {
+            let data: &[u8] = match format {
+                DataFormat::Json => b"{}",
+                DataFormat::Bson => b"\x05\0\0\0\0",
             };
-            let wrong = sign(&wrong, "schemas@supply-link");
-            let result = set.add(&wrong, schema);
-            assert!(matches!(result, Err(Error::InvalidSchema(_))));
-            assert!(!set.contains(&wrong.hash()));
+            set.check(&document("admin@b", "product", schema, format, data))
+        };
+        assert_eq!(check(&first, DataFormat::Json), Ok(SchemaCheck::Conforms));
+        assert_eq!(
+            check(&second, DataFormat::Bson),
+            Ok(SchemaCheck::NotChecked)
+        );
+        for (schema, format) in [(&first, DataFormat::Bson), (&second, DataFormat::Json)] {
+            assert!(matches!(
+                check(schema, format),
+                Err(Error::SchemaViolation(_))
+            ));
         }
     }
 
@@ -1013,21 +901,11 @@ mod tests {
             DataFormat::Json,
             br#"{"name":"product","version":1,"schema":{"bsonType":"object"}}"#,
         );
-        // Unlike `json_schema`, `bson_schema` has a validated schema like any other type.
-        let direct = document(
-            "admin@a",
-            BSON_SCHEMA,
-            &built_in(BSON_SCHEMA).hash.parse().unwrap(),
-            DataFormat::Json,
-            schema.data(),
-        );
-        assert_eq!(set.validate(&direct), Err(Error::SchemaNotValidated));
-
-        let hash = validate_and_add(&mut set, &schema).unwrap();
+        set.add(&schema).unwrap();
         let product = document(
             "admin@b",
             "product",
-            &hash,
+            &schema.hash(),
             DataFormat::Bson,
             b"\x05\0\0\0\0",
         );

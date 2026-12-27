@@ -160,7 +160,8 @@ registered `com` could claim control of every name that ends in `.com`.
 * If a new public suffix matches a name that is already registered, the existing
   registration is honored.
 
-Decision 42 adds rules for names above public suffixes and for private suffixes.
+Decision 42 adds rules for names above public suffixes and for private suffixes. Decision 51
+says how a new version of the list takes effect.
 
 ## 8. Shared configuration starts as a signed file
 
@@ -363,8 +364,8 @@ The algorithm name is followed by a `:` and the signature in unpadded base64url:
 Timestamps use the form `YYYY-MM-DDThh:mm:ss`, an optional `.` and digits, and then
 `Z` or an offset such as `-05:00`. Other ISO 8601 forms are not accepted.
 
-Decision 24 adds two required envelope fields, and decision 48 limits the digits in a
-timestamp.
+Decision 24 adds two required envelope fields, decision 48 limits the digits in a timestamp,
+and decision 52 limits the length of the envelope.
 
 ### Reason
 The envelope makes a document self-descriptive, so a signature needs no separate label
@@ -390,7 +391,7 @@ to show that it was made for supply-link.
 * An organization or suborganization has only one administrator identity, `admin`.
 * An `admin` identity may have multiple active key pairs, so that multiple people can
   perform administrator actions. No other identity may have more than one active key
-  pair. Decision 29 adds an exception.
+  pair.
 * There must be a way to invalidate a key pair.
 
 ### Reason
@@ -447,8 +448,7 @@ the owner out of the organization permanently.
   administrator key pair. The registration is pending until a notary issues a receipt
   for it.
 * Later changes to an organization's key pairs also need a receipt. Other documents need
-  one only when proof of time matters, as it always does for the approvals of schemas
-  (decision 43).
+  one only when proof of time matters.
 * Notaries are identities that end with `@notary` or `.notary`, such as `first@notary`
   or `first@east.notary`.
 * `admin@notary` is used only to sign the registrations of other notaries.
@@ -519,7 +519,8 @@ be part of `janesbakery`.
 * A suborganization's registration is not valid without its parent's approval.
 * `admin@notary` can shut down a suborganization of `notary` by withdrawing approval.
 
-Decision 47 adds that a parent can restore a suborganization.
+Decision 47 adds that a parent can restore a suborganization, and decision 49 that a new
+approval replaces an earlier one.
 
 ## 23. The history chain decides between conflicting records
 
@@ -567,7 +568,7 @@ notaries themselves resolve races deterministically will not be practical.
   use it.
 * For now, a schema cannot refer to another schema.
 
-Decision 28 changes what the `schema` field refers to.
+Decision 50 describes how nodes check schemas.
 
 ### Consequences
 * Anyone can add a record type by publishing a schema, without changing the core library.
@@ -587,7 +588,7 @@ Decision 28 changes what the `schema` field refers to.
 * The core library includes the schema documents that it depends on and trusts them by
   hash. Each trusted hash is stored with the `schema` value that its document must have
   and the name of the record type it describes, so that it cannot be reused for a
-  different purpose.
+  different purpose. Decision 50 simplifies this.
 * The organization name `supply-link` is reserved. Built-in schemas are signed by
   `schemas@supply-link`.
 * During development, they are signed with throwaway keys. They will be signed again
@@ -619,6 +620,8 @@ the first schemas must be trusted without checking their signatures.
 Requiring the same identity prevents a stranger from publishing a false new version of
 someone else's schema.
 
+Decision 55 says that a new version may be for the other data format.
+
 ## 27. Key labels are public
 
 * **Date:** 2026-12-25
@@ -639,7 +642,7 @@ device is not practical.
 ## 28. Schemas must be validated before they are used
 
 * **Date:** 2026-12-25
-* **Status:** Accepted
+* **Status:** Replaced by decision 50
 * **Changes:** What the `schema` field contains in decisions 24 and 25
 
 ### Decision
@@ -679,7 +682,7 @@ exception.
 ## 29. Schema validators have separate key pairs
 
 * **Date:** 2026-12-26
-* **Status:** Accepted
+* **Status:** Replaced by decision 50
 * **Changes:** The rule in decision 18 that only `admin` may have several active key pairs
 
 ### Decision
@@ -750,7 +753,7 @@ returned private keys could not support it. How keys are best stored differs bet
 phones, personal computers and servers.
 
 ### Consequences
-* Notaries and schema validators use a new key as soon as its registration takes effect,
+* Notaries use a new key as soon as its registration takes effect,
   if the key is in their key store.
 * The library never finds a recovery key by itself, because recovery keys are meant to be
   kept offline.
@@ -790,6 +793,8 @@ could read different values from the same signed document.
 ### Consequences
 * A list must be given a name, as in `{"items": [1, 2]}`.
 
+Decision 53 limits the numbers in JSON data.
+
 ## 35. BSON data must be completely well formed
 
 * **Date:** 2026-12-26
@@ -811,6 +816,8 @@ tries to read it.
 
 ### Consequences
 * This does not check BSON data against its schema.
+
+Decision 54 lists the types that are not supported.
 
 ## 36. Letters in IDs must be lowercase ASCII for now
 
@@ -907,14 +914,16 @@ declaring that it was compromised only recently.
 
 ### Decision
 These limits apply to the regular expressions (`pattern`) in schemas for both JSON and
-BSON. Schema validators check them.
+BSON.
 
 * A schema may have at most 100 patterns. A pattern in a definition counts once, however
   many times `$ref` refers to it.
-* A pattern may have a size of at most 128 KB once it is prepared for use, as measured by
-  the pattern engine.
+* A pattern may have a size of at most 128 KB. The size is an estimate of the memory that
+  the pattern needs. It is calculated from the text of the pattern by fixed rules, in
+  `src/pattern_size.rs`, and not measured, so that nodes with different versions of the
+  pattern engine agree.
 * At most 10 of the patterns may be larger than 16 KB.
-* Look-ahead, look-behind and back-references are not supported.
+* Look-ahead, look-behind, back-references and flags such as `(?i)` are not supported.
 
 ### Reason
 A short pattern can need a lot of memory, and every node that uses a schema must load its
@@ -965,7 +974,7 @@ controlling the names under its own domain.
 ## 43. Approvals of schemas need receipts and can be repeated
 
 * **Date:** 2026-12-26
-* **Status:** Accepted
+* **Status:** Replaced by decision 50
 * **Adds to:** Decision 28
 
 ### Decision
@@ -989,7 +998,7 @@ invalidate the documents of honest businesses.
 * A node that is given a schema whose first approval is invalid must load a valid approval
   before the invalid one.
 
-## 44. Schema validators check every definition and every pair of limits
+## 44. Every definition in a schema, its name and every pair of limits are checked
 
 * **Date:** 2026-12-26
 * **Status:** Accepted
@@ -1000,9 +1009,11 @@ These rules apply to schemas for both JSON and BSON.
 * The safety rules apply to every definition in `$defs`, whether or not anything uses it.
 * A schema is rejected if a minimum is larger than the maximum beside it, for the length of
   text, the length of an array or the value of a number.
+* The name of a definition follows the same rule as the name of a record type (decision 24):
+  at most 64 lowercase letters, digits and `_`, starting with a letter.
 
 ### Reason
-The approval of a schema is permanent, so mistakes should be found before it is published.
+A published schema cannot be changed, so mistakes should be found before it is published.
 Once schemas can include other schemas, a definition that nothing uses now may be used.
 
 ### Consequences
@@ -1016,9 +1027,10 @@ Once schemas can include other schemas, a definition that nothing uses now may b
 * **Adds to:** Decision 19
 
 ### Decision
-* A key change that is signed by an administrator is rejected if it retires the last active
-  `admin` key pair without adding another.
-* An administrator may still declare the last key pair compromised.
+* A key change that is signed by an administrator is rejected if it retires an `admin` key
+  pair and leaves no active one.
+* An administrator may still leave no active `admin` key pair by declaring every remaining
+  one compromised.
 * The recovery key may do both.
 * This does not apply to other identities. Retiring the only key pair of an identity is the
   normal way to close it.
@@ -1095,6 +1107,194 @@ used.
 Without a limit, a timestamp could be enormous. Times are compared in nanoseconds, which
 have 9 digits, so timestamps that differ only in later digits would be treated as equal.
 
+## 49. A new approval of a suborganization replaces the earlier one
+
+* **Date:** 2026-12-26
+* **Status:** Accepted
+* **Adds to:** Decision 22
+
+### Decision
+Only the latest approval for a suborganization can be used. If a parent approves the same
+name again before it is registered, the earlier approval has no further effect.
+
+### Reason
+An approval names the recovery key of whoever may register. If a parent names the wrong key
+and corrects it with a new approval, whoever has the wrong key must not be able to register
+first. Requiring a separate withdrawal would leave the wrong key usable in the meantime.
+
+## 50. Every node checks schemas itself
+
+* **Date:** 2026-12-26
+* **Status:** Accepted
+* **Replaces:** Decisions 28, 29 and 43
+
+### Decision
+* There are no schema validators and no `validated_schema` documents. The `schema` field of
+  a document is the hash of the document that contains its schema.
+* Anyone who has registered can publish a schema.
+* Before a node uses a schema, it checks that the schema is safe (decisions 40 and 44), that
+  its author's signature is genuine, and that a new version follows the rules in decision 26.
+* A schema stays usable if its author's key is later retired or compromised.
+* Every built-in schema except the schema for schemas refers to the schema for schemas. The
+  built-in schemas are still trusted by hash (decision 25).
+* `schemas@supply-link` may have only one active key pair, like other identities. It signs
+  only the built-in schemas and new versions of them.
+
+### Reason
+Checking a schema takes milliseconds, so nodes do not need someone else to do it. Relying
+on validators made `supply-link` a gatekeeper, and the theft of one validator's key could
+have made harmful schemas acceptable or valid documents invalid.
+
+The hash in the `schema` field already fixes exactly which schema a document uses, so the
+later status of its author's key does not matter.
+
+### Consequences
+* All nodes must reach the same result for every schema. The rules therefore belong to the
+  version of the schema for schemas that a schema refers to. Once it has been released, new
+  rules need a new version, and schemas that refer to an old version keep its rules.
+* A check must not depend on the version of a library, such as the pattern engine.
+* To use a new version of a schema, a node must also have the previous versions.
+* Nobody can refuse or revoke a schema that follows the rules.
+* A thief can publish a new version of a schema in its author's name. Checking the signer of
+  the schema document shows whether its key was good. See `consumer-guidance.md`.
+
+## 51. A new Public Suffix List takes effect at a point in the history chain
+
+* **Date:** 2026-12-26
+* **Status:** Accepted, but not implemented
+* **Adds to:** Decisions 7 and 8
+
+### Decision
+* The history chain will record when each version of the Public Suffix List takes effect.
+  Every node uses the version that was in effect when a record landed in the chain.
+* An organization that was registered before its name became a public suffix keeps its name.
+  It is still the parent of the names under it, so they need its approval.
+* Until this is implemented, the embedded list must not change after the first release.
+
+### Reason
+A node that joins later applies all the records from the beginning. If it used a newer list
+than the other nodes, it could reject a registration that they accepted, and let a stranger
+register a name under it.
+
+### Consequences
+* Until this is implemented, new top-level domains are not recognized as public suffixes.
+* A test fails if the embedded list changes.
+
+## 52. An envelope has at most 16 KB
+
+* **Date:** 2026-12-26
+* **Status:** Accepted
+* **Adds to:** Decision 17
+
+### Decision
+A document whose envelope has more than 16,384 bytes is rejected. This is checked before
+anything else, including the format version.
+
+### Reason
+The envelope is read before the signature is checked, so anyone could keep a node busy with
+enormous envelopes. An ordinary envelope has less than 1 KB, so this leaves room for more
+fields.
+
+## 53. Numbers in JSON have at most 15 digits
+
+* **Date:** 2026-12-26
+* **Status:** Accepted
+* **Adds to:** Decision 34
+
+### Decision
+These rules apply to every number in the JSON data and the envelope of a document,
+including schemas.
+
+* A number may have at most 15 digits. Zeros at the start and the exponent do not count, but
+  zeros at the end do.
+* Apart from zero, a number must be in the normal range of a 64-bit floating-point number,
+  which is about 2.3e-308 to 1.7e308, ignoring its sign.
+* A field name may not start with `$serde_json::private::`, which a package that the library
+  uses reserves for itself.
+
+| Number | Accepted |
+|---|---|
+| `999999999999999` (15 digits) | Yes |
+| `1000000000000000` (16 digits) | No, but `1e15` is |
+| `0.000123456789012345` | Yes, because the zeros at the start do not count |
+| `0.30000000000000001` (17 digits) | No |
+| `"12345678901234567890"` | Yes, because it is text |
+
+### Reason
+Most programs read a JSON number as a 64-bit floating-point number, which can tell apart all
+numbers of up to 15 digits, but not all longer ones. Others read numbers exactly. Without a
+limit, nodes could disagree about whether a document conforms to its schema.
+
+This can happen between two programs that contain the same version of the core library.
+Another package in the program can enable features of the shared JSON packages that change how
+they read numbers.
+
+### Consequences
+* Longer numbers, such as serial numbers of 20 digits, must be written as text.
+* BSON data is not affected, because it states the type of every number.
+* Support for `multipleOf` in schemas would need its own rules. Even with this limit, its
+  results depend on the features that are enabled.
+* CI also runs the tests with those features enabled.
+
+## 54. Seven BSON types are not supported
+
+* **Date:** 2026-12-26
+* **Status:** Accepted
+* **Adds to:** Decision 35
+
+### Decision
+A document is rejected if its BSON data contains a value of one of these types, at any depth:
+
+| Types | Why they are not supported |
+|---|---|
+| Undefined, DBPointer, Symbol | The BSON standard deprecates them |
+| JavaScript, JavaScript with scope | They are program code, which a careless program might run |
+| MinKey, MaxKey | They are only meant for use inside a database |
+
+### Reason
+Supply chain data does not need these types, and schemas cannot describe them. Accepting a
+type later is easy, but rejecting it later could make existing documents invalid.
+
+## 55. A new version of a schema can change the data format
+
+* **Date:** 2026-12-27
+* **Status:** Accepted
+* **Adds to:** Decision 26
+
+### Decision
+A new version of a schema for JSON data may be a schema for BSON data, and the reverse.
+
+### Reason
+A company may have a good reason to change, such as the exact decimal numbers of BSON.
+Otherwise it would need a new record type name, and the link between the versions would be
+lost.
+
+Existing documents are not affected, because each refers to one version of its schema.
+
+### Consequences
+* Documents of the same record type can have different data formats.
+
+## 56. The library states the oldest Rust version that can build it
+
+* **Date:** 2026-12-27
+* **Status:** Accepted
+
+### Decision
+* The oldest supported version of Rust is 1.89. `Cargo.toml` states it, and CI builds the
+  library with exactly that version.
+* It may be raised when there is a good reason. The release notes must mention this.
+* CI also builds the library for iPhones and for 64-bit Android phones.
+
+### Reason
+People with an older version get a clear message instead of confusing errors. The library is
+meant for phone apps, and `aws-lc-rs` contains C code, which often makes building for phones
+difficult, so problems should be found early.
+
+### Consequences
+* The `uuid` package, which `bson` uses, determines the version. An update of a package can
+  make a newer version necessary.
+* CI does not run the tests on phones; see the to-do list.
+
 ## Open Questions
 These have not been decided. Each will become a numbered entry when it is.
 
@@ -1109,6 +1309,8 @@ These have not been decided. Each will become a numbered entry when it is.
   now, only documents with a receipt from before the withdrawal remain valid, unless the
   suborganization is restored (decision 47).
 * How should people store their recovery keys?
+* How large may the data of a document be? The answer depends on how documents are stored and
+  sent.
 * How does a node find newer documents that refer to a document it already has?
 * How is support for a new signature algorithm delivered to nodes without a complete
   software upgrade, and how is the new code trusted (decision 15)?
@@ -1133,13 +1335,18 @@ These decisions are deliberately postponed until the stated point is reached.
 ## Before the First Release
 All of these must be done before the core library is released for the first time.
 
+* Have a lawyer check the licenses and `THIRD_PARTY_NOTICES.md`.
 * Create the `notary` organization with its real keys, and put the hash of its
   registration in `NOTARY_REGISTRATION` in `src/authority.rs` (decision 21).
 * Create the `supply-link` organization and its `schemas` identity with their real keys,
   and put the hash of its registration in `SUPPLY_LINK_REGISTRATION` in
-  `src/authority.rs` (decision 25). Until then, no new schemas can be validated.
+  `src/authority.rs` (decision 25). Until then, new versions of the built-in schemas cannot
+  be used.
 * Sign the built-in schemas again with the real key of `schemas@supply-link`
   (decision 25). No automatic check covers this.
+* Update the embedded Public Suffix List for the last time, and the hash in its test. It must
+  not change after the release until the history chain records which version applies
+  (decision 51).
 * Run the release check, `cargo test -- --ignored`. It fails until both hashes are filled
   in.
 
@@ -1151,7 +1358,18 @@ These tasks have no planned date.
   starting point from elsewhere.
 * Move the Public Suffix List from the library, where it is embedded for now, to the
   shared configuration that is protected by a Merkle tree, once that mechanism exists.
+* Record new versions of the Public Suffix List in the history chain, and use the version that
+  was in effect for each record (decision 51). The embedded list cannot be updated after the
+  first release until this is done.
+* Confirm that the library builds for Android phones in CI. The job was written without being
+  able to try it, so it may need corrections.
+* Run the tests in CI on an emulator for Android phones.
+* Run the tests in CI on a simulator for iPhones.
+* Consider storing hashes from the history chain, or the root of the Merkle tree for shared
+  configuration, on a public blockchain for additional security. Even all the notaries
+  together could then not rewrite older history without being detected.
 * Create our own list of public DNS suffixes by querying the root DNS database and IANA
   documents and databases, to replace the Public Suffix List, which is licensed under the
   Mozilla Public License 2.0. The root and IANA list only top-level domains such as `uk`,
-  so another source is needed for suffixes such as `co.uk`.
+  so another source is needed for suffixes such as `co.uk`. Then remove the MPL from
+  `Cargo.toml`, `README.md`, `THIRD_PARTY_NOTICES.md` and `consumer-guidance.md`.

@@ -24,6 +24,14 @@ pub enum Error {
     MalformedHash,
     /// Bytes are not a well-formed supply-link document, for the reason given.
     MalformedDocument(&'static str),
+    /// A document contains a BSON value of a type that is not supported.
+    UnsupportedBsonType {
+        /// The name of the field, or the position of the array item, that has the value.
+        /// Only the start of a long name is included.
+        field: String,
+        /// The name of the type.
+        bson_type: &'static str,
+    },
     /// The document format version is not supported.
     UnsupportedDocumentVersion(String),
     /// Text is not an ISO 8601 timestamp in the required form.
@@ -40,8 +48,6 @@ pub enum Error {
     UntrustedRootSchema,
     /// The document that contains a schema is not available.
     UnknownSchema(SchemaReference),
-    /// A document refers to a schema document instead of a `validated_schema` document.
-    SchemaNotValidated,
     /// A schema has the name of a built-in one but is not trusted for that purpose.
     UntrustedSchema(RecordType),
     /// A record uses a newer version of a schema than this software supports.
@@ -71,8 +77,6 @@ pub enum Error {
     ApprovalWithdrawn,
     /// The signer or its key is not registered.
     UnknownSigner,
-    /// There is no receipt for the document in the history chain.
-    NoReceipt,
     /// The key was invalidated, and the document is not shown to have existed before then.
     KeyInvalidated(InvalidationReason),
     /// A key, signature or digest has the wrong length for its algorithm.
@@ -107,6 +111,10 @@ impl fmt::Display for Error {
             ),
             Self::MalformedHash => write!(f, "malformed hash"),
             Self::MalformedDocument(reason) => write!(f, "malformed document: {reason}"),
+            Self::UnsupportedBsonType { field, bson_type } => write!(
+                f,
+                "the field {field:?} has the BSON type {bson_type}, which is not supported"
+            ),
             Self::UnsupportedDocumentVersion(version) => {
                 write!(f, "unsupported document format version {version:?}")
             }
@@ -121,10 +129,6 @@ impl fmt::Display for Error {
             Self::MalformedOrganizationName => write!(f, "malformed organization name"),
             Self::UntrustedRootSchema => write!(f, "the document is not the schema for schemas"),
             Self::UnknownSchema(hash) => write!(f, "the schema {hash} is not available"),
-            Self::SchemaNotValidated => write!(
-                f,
-                "the document refers directly to a schema document, not to a validated schema"
-            ),
             Self::UntrustedSchema(record_type) => {
                 write!(f, "the schema is not trusted for record type {record_type}")
             }
@@ -145,7 +149,6 @@ impl fmt::Display for Error {
             Self::NotApproved => write!(f, "the parent organization has not approved this"),
             Self::ApprovalWithdrawn => write!(f, "the parent organization withdrew its approval"),
             Self::UnknownSigner => write!(f, "the signer or its key is not registered"),
-            Self::NoReceipt => write!(f, "there is no receipt for the document"),
             Self::KeyInvalidated(InvalidationReason::Retired) => write!(f, "the key was retired"),
             Self::KeyInvalidated(InvalidationReason::Compromised) => {
                 write!(f, "the key was compromised")

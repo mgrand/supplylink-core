@@ -69,14 +69,23 @@ Restoring a suborganization also makes the documents valid that it signed while 
 was withdrawn. Consumers should say so before an administrator restores one, and should
 explain why the approval was withdrawn if that is known.
 
-## Publishing Schemas
-A schema can be used only after a schema validator has approved it and a notary has issued a
-receipt for the approval. Consumers that publish schemas should do both, and should make the
-schema document, the approval and the receipt available to others.
+## Publishing and Choosing Schemas
+Anyone can publish a schema, so two people can publish different schemas with the same name.
+The core library checks that a schema is safe to use, but not that it is suitable or that
+its author is who a person expects. Consumers should show who published a schema when a
+person chooses one.
 
-If a validator's key is declared compromised, the approval may become invalid, and so may
-the documents that rely on it. Asking a validator to approve the same schema document again
-makes them valid again.
+A published schema cannot be changed. Consumers that publish schemas should first check them
+with the core library, whose messages say what an author must correct. They should also make
+the earlier versions of a schema available, because a node needs them to use a new version.
+
+A thief with the author's key can publish a new version. Before switching to one, consumers
+should check the signer of the schema document. Documents that use an older version are not
+affected.
+
+A new version can change the data format from JSON to BSON, or the reverse. Consumers should
+look at the format of each document, and not assume that all documents of one record type have
+the same one.
 
 ## Names Under Another Company's Domain
 Some companies sell names under their own domains, such as `uk.com`. The core library treats
@@ -97,6 +106,22 @@ until then, and offer to make a change again if it lost a race.
 The timestamp in a document is chosen by its signer. Only a notary's receipt gives
 independent evidence of when a document existed. Consumers should not present a
 document's own timestamp as proven.
+
+## Write Long Numbers as Text
+The core library rejects JSON data that contains a number of more than 15 digits, not
+counting zeros at the start or the exponent. Many programs, including web browsers, silently
+change longer numbers.
+
+* Identifiers such as serial numbers and product codes should always be text, even if they
+  contain only digits. This also keeps zeros at the start.
+* Tools for writing schemas should suggest text for such fields.
+* Results of calculations, such as `0.30000000000000004`, must be rounded before they are put
+  in a document.
+
+## Limit the Size of Downloads
+The core library limits the size of a document's envelope and of a schema, but not of other
+data. Consumers should refuse to download or store documents that are larger than they
+expect, before giving them to the core library.
 
 ## Labels Can Be Copied
 A label on goods that contains the hash of a genuine document can be copied onto
@@ -135,3 +160,9 @@ when a new ID resembles one that the person already deals with.
 ## IDs Are Not Email Addresses
 IDs look like email addresses, but mail cannot be expected to reach them. Consumers should
 not turn them into email links.
+
+## Include License Notices
+Software that contains the core library must include the notice for the Public Suffix List from
+`THIRD_PARTY_NOTICES.md`, which says where to get the list and its license. It must also include
+the notices of the other packages that are compiled into it. Tools such as `cargo-about` can
+collect them.

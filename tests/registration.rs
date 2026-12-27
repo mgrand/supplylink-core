@@ -12,8 +12,8 @@ use supply_link_core::records::{
 };
 use supply_link_core::{
     Document, Error, KeyStatus, KeyStore, KnownRegistrations, MemoryKeyStore, Notary, Outcome,
-    PrincipalId, PublicSuffixes, Registry, SchemaCheck, SchemaReference, SchemaValidator,
-    SignatureAlgorithm,
+    PrincipalId, PublicSuffixes, Registry, SchemaCheck, SchemaReference, SignatureAlgorithm,
+    SigningKey,
 };
 
 use InvalidationReason::{Compromised, Retired};
@@ -49,17 +49,13 @@ fn debug_output_is_a_short_summary() {
         registry(&network),
         "Registry { organizations: 1, last_receipt: None, .. }"
     );
-    let validation = network.start_validation();
+    network.join("janesbakery", 1);
     let receipt = network.registry().last_receipt().unwrap().clone();
     let expected = format!("Registry {{ organizations: 2, last_receipt: Some({receipt:?}), .. }}");
     assert_eq!(registry(&network), expected);
     assert_eq!(
         format!("{:?}", network.notary),
         format!(r#"Notary {{ id: "first@notary", registry: {expected}, .. }}"#)
-    );
-    assert_eq!(
-        format!("{:?}", validation.validator),
-        "SchemaValidator { .. }"
     );
 }
 
@@ -113,6 +109,38 @@ fn administrator_cannot_retire_the_last_administrator_key() {
             c.add = vec![record(&new_key())];
         });
         assert_eq!(result, Ok(()));
+    }
+}
+
+#[test]
+fn administrator_can_leave_no_active_key_only_if_all_are_compromised() {
+    for (first, second, is_allowed) in [
+        (Retired, Retired, false),
+        (Retired, Compromised, false),
+        (Compromised, Retired, false),
+        (Compromised, Compromised, true),
+    ] {
+        let mut network = Network::new();
+        let jane = network.join("janesbakery", 1);
+        let other = new_key();
+        network
+            .change_keys(&jane, &jane.admin, 2, |c| c.add = vec![record(&other)])
+            .unwrap();
+        let mut invalidate = |hour, new_keys: &[&SigningKey]| {
+            network.change_keys(&jane, &other, hour, |c| {
+                c.add = new_keys.iter().map(|k| record(k)).collect();
+                c.invalidate = vec![
+                    invalidation(&jane.admin, first, None),
+                    invalidation(&other, second, None),
+                ];
+            })
+        };
+        if is_allowed {
+            assert_eq!(invalidate(3, &[]), Ok(()));
+        } else {
+            assert!(matches!(invalidate(3, &[]), Err(Error::InvalidRecord(_))));
+            assert_eq!(invalidate(3, &[&new_key()]), Ok(()));
+        }
     }
 }
 
@@ -217,6 +245,117 @@ fn records_signed_with_a_stolen_key_can_be_reviewed() {
         .unwrap();
     let all = [vec![honest.hash()], hashes].concat();
     assert_eq!(to_review(&network, &jane), all);
+}
+
+#[test]
+fn contradictory_key_change_is_rejected() {
+    let since = |hour| (Compromised, Some(hour));
+    for (first, second) in [
+        ((Retired, None), (Retired, None)),
+        ((Retired, None), (Compromised, None)),
+        ((Compromised, None), (Retired, None)),
+        (since(3), since(2)),
+        (since(2), since(3)),
+    ] {
+        let mut network = Network::new();
+        let jane = network.join("janesbakery", 1);
+        let result = network.change_keys(&jane, &jane.recovery, 4, |c| {
+            c.invalidate = vec![
+                invalidation(&jane.admin, first.0, first.1),
+                invalidation(&jane.admin, second.0, second.1),
+            ];
+        });
+        let twice = Error::InvalidRecord("it invalidates the same key twice");
+        assert_eq!(result, Err(twice));
+    }
+
+    let mut network = Network::new();
+    let jane = network.join("janesbakery", 1);
+    for (all, listed, is_allowed) in [
+        (Compromised, Retired, false),
+        (Retired, Retired, true),
+        (Retired, Compromised, true),
+    ] {
+        let result = network.change_keys(&jane, &jane.recovery, 4, |c| {
+            c.invalidate = vec![invalidation(&jane.admin, listed, None)];
+            c.invalidate_all = Some(all);
+        });
+        assert_eq!(result.is_ok(), is_allowed, "{result:?}");
+    }
+}
+
+#[test]
+fn new_approval_replaces_the_earlier_one() {
+    let mut network = Network::new();
+    let jane = network.join("janesbakery", 1);
+    let (wrong, right) = (
+        Owner::new("east.janesbakery"),
+        Owner::new("east.janesbakery"),
+    );
+    let mistake = jane.approval(&wrong, network.last(&jane));
+    network.register(&mistake, 2).unwrap();
+    let correction = jane.approval(&right, network.last(&jane));
+    network.register(&correction, 3).unwrap();
+
+    let result = network.register(&wrong.registration(Some(mistake.hash())), 4);
+    let message = result.unwrap_err().to_string();
+    assert!(message.contains("replaced this approval"), "{message}");
+    let withdraw = |approval: &Document, network: &Network| {
+        let record = SuborganizationWithdrawal {
+            approval: approval.hash(),
+            previous: network.last(&jane),
+        };
+        jane.sign(&record, &jane.admin)
+    };
+    let useless = withdraw(&mistake, &network);
+    assert!(network.register(&useless, 4).is_err());
+
+    // Approvals for other names are not affected.
+    let west = Owner::new("west.janesbakery");
+    let approval = jane.approval(&west, network.last(&jane));
+    network.register(&approval, 4).unwrap();
+    let registration = right.registration(Some(correction.hash()));
+    assert_eq!(network.register(&registration, 5), Ok(()));
+    let registration = west.registration(Some(approval.hash()));
+    assert_eq!(network.register(&registration, 5), Ok(()));
+    let withdrawal = withdraw(&correction, &network);
+    assert_eq!(network.register(&withdrawal, 6), Ok(()));
+}
+
+#[test]
+fn registration_of_the_first_notary_can_be_reviewed() {
+    // The first notary is registered at hour 0.
+    for (since, is_listed) in [
+        (None, true),
+        (Some("2020-01-01T00:00:00Z"), true),
+        (Some("2026-12-25T00:00:00Z"), true),
+        (Some("2026-12-25T00:00:01Z"), false),
+    ] {
+        let mut network = Network::new();
+        let change = KeyChange {
+            id: network.notary_owner.admin_id(),
+            add: vec![record(&new_key())],
+            invalidate: vec![Invalidation {
+                key: key_hash(&network.notary_owner.admin),
+                status: Compromised,
+                since: since.map(|s| s.parse().unwrap()),
+            }],
+            invalidate_all: None,
+            previous: network.last(&network.notary_owner),
+        };
+        let first_notary = change.previous.clone();
+        let change = network
+            .notary_owner
+            .sign(&change, &network.notary_owner.recovery);
+        network.register(&change, 2).unwrap();
+        let expected = if is_listed {
+            vec![first_notary]
+        } else {
+            vec![]
+        };
+        let name = "notary".parse().unwrap();
+        assert_eq!(network.registry().records_to_review(&name), expected);
+    }
 }
 
 #[test]
@@ -957,36 +1096,69 @@ const CAKE_SCHEMA: &str =
     r#"{"name":"cake","version":1,"schema":{"type":"object","required":["flavor"]}}"#;
 
 #[test]
-fn schemas_must_be_validated() {
+fn every_node_checks_schemas() {
     let mut network = Network::new();
-    let validation = network.start_validation();
     let jane = network.join("janesbakery", 1);
     let mut node = network.registry().clone();
+    let sign = |key: &SigningKey, data: &str| schema_document("admin@janesbakery", key, data);
 
-    let forged = schema_document("admin@janesbakery", &new_key(), CAKE_SCHEMA);
-    assert_eq!(
-        validation.publish(&forged, &mut network, &mut node),
-        Err(Error::UnknownSigner)
+    let forged = sign(&new_key(), CAKE_SCHEMA);
+    assert_eq!(node.add_schema(&forged), Err(Error::UnknownSigner));
+    let endless = r##"{"$ref":"#/$defs/a","$defs":{"a":{"$ref":"#/$defs/a"}}}"##;
+    let many = (0..101).map(|i| format!(r#""f{i}":{{"pattern":"^a$"}}"#));
+    let many = format!(
+        r#"{{"properties":{{{}}}}}"#,
+        many.collect::<Vec<_>>().join(",")
     );
+    for harmful in [endless, &many, r#"{"allOf":[{}]}"#] {
+        let data = format!(r#"{{"name":"cake","version":1,"schema":{harmful}}}"#);
+        assert!(node.add_schema(&sign(&jane.admin, &data)).is_err());
+    }
 
-    // Only the registered schema validator can vouch for a schema.
-    let schema = schema_document("admin@janesbakery", &jane.admin, CAKE_SCHEMA);
-    let imposter = Validation {
-        validator: SchemaValidator::new(store([new_key()])),
-    };
-    assert_eq!(
-        imposter.publish(&schema, &mut network, &mut node),
-        Err(Error::NoSigningKey(id("schemas@supply-link")))
-    );
-
-    let reference = validation
-        .publish(&schema, &mut network, &mut node)
-        .unwrap();
+    let schema = sign(&jane.admin, CAKE_SCHEMA);
+    let reference = SchemaReference::Hash(schema.hash());
     let cake = |data| document("admin@janesbakery", &jane.admin, "cake", &reference, data);
-    let good = node.check_document(&cake(r#"{"flavor":"lemon"}"#));
-    assert_eq!(good, Ok(SchemaCheck::Conforms));
+    let good = cake(r#"{"flavor":"lemon"}"#);
+    let unknown = Err(Error::UnknownSchema(reference.clone()));
+    assert_eq!(node.check_document(&good), unknown);
+    assert_eq!(node.add_schema(&schema), Ok(()));
+    assert_eq!(node.check_document(&good), Ok(SchemaCheck::Conforms));
     let bad = node.check_document(&cake("{}"));
     assert!(matches!(bad, Err(Error::SchemaViolation(_))));
+}
+
+#[test]
+fn schema_stays_usable_after_its_authors_key_is_invalidated() {
+    for status in [Retired, Compromised] {
+        let mut network = Network::new();
+        let jane = network.join("janesbakery", 1);
+        let bob = network.join("bobsflour", 1);
+        let schema = schema_document("admin@janesbakery", &jane.admin, CAKE_SCHEMA);
+        let reference = SchemaReference::Hash(schema.hash());
+        let data = r#"{"flavor":"lemon"}"#;
+        let cake = document("admin@bobsflour", &bob.admin, "cake", &reference, data);
+        let mut running = network.registry().clone();
+        running.add_schema(&schema).unwrap();
+
+        let start = network.chain.len();
+        network
+            .change_keys(&jane, &jane.recovery, 2, |c| {
+                c.add = vec![record(&new_key())];
+                c.invalidate = vec![invalidation(&jane.admin, status, None)];
+            })
+            .unwrap();
+        for (document, receipt) in &network.chain[start..] {
+            let _ = running.apply(document, receipt).unwrap();
+        }
+        let mut new = network.registry().clone();
+        new.add_schema(&schema).unwrap();
+        for node in [&running, &new] {
+            assert_eq!(node.check_document(&cake), Ok(SchemaCheck::Conforms));
+            // It is still possible to find out that the key is no longer good.
+            let invalidated = Err(Error::KeyInvalidated(status));
+            assert_eq!(node.check_signer(&schema), invalidated);
+        }
+    }
 }
 
 #[test]
@@ -1031,144 +1203,6 @@ fn library_finds_the_active_key_of_a_principal() {
 
     let admin = jane.admin_id();
     assert_eq!(find(&network, &admin), Err(Error::NoSigningKey(admin)));
-}
-
-#[test]
-fn schema_validators_can_have_separate_keys() {
-    let mut network = Network::new();
-    let first = network.start_validation();
-    let jane = network.join("janesbakery", 1);
-    let second_key = new_key();
-    let change = KeyChange {
-        id: id("schemas@supply-link"),
-        add: vec![record(&second_key)],
-        invalidate: vec![],
-        invalidate_all: None,
-        previous: network.last(&network.supply_link),
-    };
-    let change = network
-        .supply_link
-        .sign(&change, &network.supply_link.admin);
-    network.register(&change, 2).unwrap();
-
-    let second = Validation {
-        validator: SchemaValidator::new(store([second_key])),
-    };
-    for (validation, name) in [(&first, "cake"), (&second, "bread")] {
-        let data = format!(r#"{{"name":"{name}","version":1,"schema":{{}}}}"#);
-        let schema = schema_document("admin@janesbakery", &jane.admin, &data);
-        let mut node = network.registry().clone();
-        assert!(validation.publish(&schema, &mut network, &mut node).is_ok());
-    }
-}
-
-#[test]
-fn nodes_agree_about_schemas_after_a_validator_key_is_invalidated() {
-    for (status, since, is_valid) in [
-        (Retired, None, true),
-        (Compromised, Some(3), true),
-        (Compromised, None, false),
-    ] {
-        let mut network = Network::new();
-        let (old_key, new_key) = (new_key(), new_key());
-        let (old_hash, new_record) = (key_hash(&old_key), record(&new_key));
-        let registration = network.supply_link_registration.clone();
-        network.register(&registration, 0).unwrap();
-        let account = network
-            .supply_link
-            .account("schemas", &old_key, registration.hash());
-        network.register(&account, 0).unwrap();
-        let keys = store([old_key, new_key]);
-        let validator = SchemaValidator::new(keys);
-        let jane = network.join("janesbakery", 1);
-
-        // A schema is approved, and one node loads it.
-        let schema = schema_document("admin@janesbakery", &jane.admin, CAKE_SCHEMA);
-        let first = validator
-            .validate(&schema, network.registry(), &at(2))
-            .unwrap();
-        let mut running = network.registry().clone();
-        assert_eq!(running.add_schema(&first, &schema), Err(Error::NoReceipt));
-        network.record_time(&first, 2);
-        let unreceipted = validator
-            .validate(&schema, network.registry(), &at(2))
-            .unwrap();
-        let mut applied = network.chain.len() - 1;
-        let mut catch_up = |node: &mut Registry, network: &Network| {
-            for (document, receipt) in &network.chain[applied..] {
-                let _ = node.apply(document, receipt).unwrap();
-            }
-            applied = network.chain.len();
-        };
-        catch_up(&mut running, &network);
-        running.add_schema(&first, &schema).unwrap();
-        let cake = document(
-            "admin@janesbakery",
-            &jane.admin,
-            "cake",
-            &SchemaReference::Hash(first.hash()),
-            r#"{"flavor":"lemon"}"#,
-        );
-        let conforms = Ok(SchemaCheck::Conforms);
-        assert_eq!(running.check_document(&cake), conforms);
-
-        // The key is invalidated. Running and new nodes react in the same way.
-        let change = KeyChange {
-            id: id("schemas@supply-link"),
-            add: vec![new_record],
-            invalidate: vec![Invalidation {
-                key: old_hash,
-                status,
-                since: since.map(at),
-            }],
-            invalidate_all: None,
-            previous: network.last(&network.supply_link),
-        };
-        let change = network
-            .supply_link
-            .sign(&change, &network.supply_link.admin);
-        network.register(&change, 4).unwrap();
-        catch_up(&mut running, &network);
-        let mut new = network.registry().clone();
-        assert_eq!(new.add_schema(&unreceipted, &schema), Err(Error::NoReceipt));
-        if is_valid {
-            new.add_schema(&first, &schema).unwrap();
-            assert_eq!(new.check_document(&cake), conforms);
-            assert_eq!(running.check_document(&cake), conforms);
-            continue;
-        }
-        let invalid = Error::KeyInvalidated(status);
-        assert_eq!(new.add_schema(&first, &schema), Err(invalid.clone()));
-        assert_eq!(running.check_document(&cake), Err(invalid));
-
-        // Approving the schema again makes the old document valid again.
-        let second = validator
-            .validate(&schema, network.registry(), &at(5))
-            .unwrap();
-        network.record_time(&second, 5);
-        catch_up(&mut running, &network);
-        let mut new = network.registry().clone();
-        for node in [&mut running, &mut new] {
-            node.add_schema(&second, &schema).unwrap();
-            node.add_schema(&first, &schema).unwrap();
-            assert_eq!(node.check_document(&cake), conforms);
-        }
-    }
-}
-
-#[test]
-fn schema_validator_refuses_unsafe_schemas() {
-    let mut network = Network::new();
-    let validation = network.start_validation();
-    let jane = network.join("janesbakery", 1);
-    let schema = schema_document(
-        "admin@janesbakery",
-        &jane.admin,
-        r##"{"name":"cake","version":1,"schema":{"$ref":"#/$defs/a","$defs":{"a":{"$ref":"#/$defs/a"}}}}"##,
-    );
-    let mut node = network.registry().clone();
-    let result = validation.publish(&schema, &mut network, &mut node);
-    assert!(matches!(result, Err(Error::InvalidSchema(_))));
 }
 
 #[test]

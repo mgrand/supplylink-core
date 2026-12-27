@@ -11,8 +11,8 @@ use supply_link_core::records::{
 };
 use supply_link_core::{
     ContentHash, DataFormat, Document, Error, KnownRegistrations, MemoryKeyStore, Metadata, Notary,
-    PrincipalId, PublicSuffixes, Registry, SchemaReference, SchemaValidator, SignatureAlgorithm,
-    SigningKey, Timestamp,
+    PrincipalId, PublicSuffixes, Registry, SchemaReference, SignatureAlgorithm, SigningKey,
+    Timestamp,
 };
 
 pub fn new_key() -> SigningKey {
@@ -159,20 +159,6 @@ impl Network {
         owner
     }
 
-    /// Registers `supply-link` and `schemas@supply-link`.
-    pub fn start_validation(&mut self) -> Validation {
-        let registration = self.supply_link_registration.clone();
-        self.register(&registration, 0).unwrap();
-        let key = new_key();
-        let account = self
-            .supply_link
-            .account("schemas", &key, registration.hash());
-        self.register(&account, 0).unwrap();
-        Validation {
-            validator: SchemaValidator::new(store([key])),
-        }
-    }
-
     pub fn change_keys(
         &mut self,
         owner: &Owner,
@@ -214,32 +200,6 @@ pub fn note(signer: &str, key: &SigningKey) -> Document {
         data_format: DataFormat::Json,
     };
     Document::sign(metadata, b"{}", key).unwrap()
-}
-
-/// The registered organization `supply-link` and its schema validator.
-pub struct Validation {
-    pub validator: SchemaValidator,
-}
-
-impl Validation {
-    /// Validates the schema, gets a receipt for the result, and makes the schema available
-    /// to a node that is up to date. Returns the value for the `schema` field of documents
-    /// that use it.
-    pub fn publish(
-        &self,
-        schema: &Document,
-        network: &mut Network,
-        node: &mut Registry,
-    ) -> Result<SchemaReference, Error> {
-        let validated = self.validator.validate(schema, node, &at(1))?;
-        // Receipts cannot go back in time.
-        let latest = network.chain.last().unwrap().1.timestamp().clone();
-        let receipt = network.notary.record_time(&validated, &latest).unwrap();
-        let _ = node.apply(&validated, &receipt)?;
-        network.chain.push((validated.clone(), receipt));
-        node.add_schema(&validated, schema)?;
-        Ok(SchemaReference::Hash(validated.hash()))
-    }
 }
 
 /// Signs a schema document with the given data.

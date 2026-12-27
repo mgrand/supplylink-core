@@ -11,7 +11,7 @@ use crate::{ContentHash, Document};
 const NOTARY_REGISTRATION: Option<&str> = None;
 
 /// The hash of the registration document of the `supply-link` organization, whose identity
-/// `schemas@supply-link` signs `validated_schema` documents.
+/// `schemas@supply-link` signs the built-in schemas and new versions of them.
 ///
 /// There is none until the real organization has been created.
 const SUPPLY_LINK_REGISTRATION: Option<&str> = None;

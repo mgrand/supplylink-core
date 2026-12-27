@@ -37,6 +37,77 @@ jobs:
       - name: Run all tests
         run: cargo test --locked --no-fail-fast
 
+  # Another package in a consumer's program can enable these features, which change how JSON
+  # numbers are read. They must not change any result (decision 53).
+  features:
+    name: Test with other JSON features
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Run all tests
+        run: >-
+          cargo test --locked --no-fail-fast --features
+          serde_json/arbitrary_precision,serde_json/preserve_order,serde_json/raw_value,jsonschema/arbitrary-precision
+
+  oldest-rust:
+    name: Build with the oldest supported Rust
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.89 --profile minimal
+          rustup default 1.89
+      - name: Build the library
+        run: cargo build --locked --lib
+
+  # These only show that the library builds. The tests do not run on a phone.
+  iphone:
+    name: Build for iPhones
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --target aarch64-apple-ios
+          rustup default stable
+      - name: Build the library
+        run: cargo build --locked --lib --target aarch64-apple-ios
+
+  android:
+    name: Build for Android phones
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --target aarch64-linux-android
+          rustup default stable
+      - name: Build the library
+        run: |
+          tools="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_LATEST_HOME"
+          export CC_aarch64_linux_android="$tools/aarch64-linux-android24-clang"
+          export AR_aarch64_linux_android="$tools/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
+          cargo build --locked --lib --target aarch64-linux-android
+
   lint:
     name: Lint, format and documentation
     runs-on: ubuntu-latest

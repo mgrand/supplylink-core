@@ -66,7 +66,6 @@ records! {
     KeyChange => "key_change",
     RecoveryKeyChange => "recovery_key_change",
     Receipt => "receipt",
-    ValidatedSchema => "validated_schema",
 }
 
 /// Registers an organization or suborganization. Signed with the recovery key.
@@ -85,7 +84,8 @@ pub struct OrganizationRegistration {
 }
 
 /// Approves the registration of a suborganization, or restores a suborganization after its
-/// approval was withdrawn. Signed by the parent's administrator.
+/// approval was withdrawn. It replaces any earlier approval for the same name. Signed by the
+/// parent's administrator.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SuborganizationApproval {
@@ -205,19 +205,6 @@ pub enum Confirmation {
     Registration,
     /// Only the time that the document was received.
     Time,
-}
-
-/// A schema validator's statement that a schema is valid and safe to use. Signed by
-/// `schemas@supply-link`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ValidatedSchema {
-    /// The hash of the schema document.
-    pub schema_document: ContentHash,
-    /// The name of the schema, which is the record type that it describes.
-    pub name: RecordType,
-    /// The version of the schema.
-    pub version: u64,
 }
 
 /// A public key as it is written in records.

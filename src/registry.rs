@@ -9,15 +9,14 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::records::{
-    AccountRegistration, Confirmation, InvalidationReason, KeyChange, KeyRecord,
+    AccountRegistration, Confirmation, Invalidation, InvalidationReason, KeyChange, KeyRecord,
     OrganizationRegistration, Receipt, Record, RecoveryKeyChange, SuborganizationApproval,
     SuborganizationWithdrawal,
 };
-use crate::schema::validator_id;
+use crate::schema::SchemaSet;
 use crate::{
     ContentHash, Document, Error, KeyStore, OrganizationName, PrincipalId, PublicKey,
-    PublicSuffixes, RegistrationAuthority, SchemaCheck, SchemaReference, SchemaSet, Signer,
-    Timestamp,
+    PublicSuffixes, RegistrationAuthority, SchemaCheck, Signer, Timestamp,
 };
 
 const NOTARY: &str = "notary";
@@ -134,20 +133,14 @@ struct Approval {
     withdrawn: bool,
 }
 
-/// A `validated_schema` document whose signature has been verified.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct SchemaApproval {
-    document: ContentHash,
-    /// The hash of the key that signed it.
-    key: ContentHash,
-}
-
 /// A record that took effect.
 #[derive(Debug, Clone)]
 struct AppliedRecord {
     signer: PrincipalId,
     /// The hash of the key that signed it.
     key: ContentHash,
+    /// When it took effect.
+    applied: Position,
 }
 
 /// The effect of a valid record.
@@ -185,10 +178,10 @@ pub struct Registry {
     authority: Arc<dyn RegistrationAuthority>,
     suffixes: PublicSuffixes,
     schemas: SchemaSet,
-    /// The approvals of schemas, by the hashes of the schema documents.
-    schema_approvals: HashMap<ContentHash, Vec<SchemaApproval>>,
     organizations: HashMap<OrganizationName, Organization>,
     approvals: HashMap<ContentHash, Approval>,
+    /// The latest approval for each suborganization, which is the only one that can be used.
+    latest_approvals: HashMap<OrganizationName, ContentHash>,
     /// The records that took effect.
     applied: HashMap<ContentHash, AppliedRecord>,
     /// When each document was first received by a notary.
@@ -212,9 +205,9 @@ impl Registry {
             authority,
             suffixes,
             schemas: SchemaSet::new(),
-            schema_approvals: HashMap::new(),
             organizations: HashMap::new(),
             approvals: HashMap::new(),
+            latest_approvals: HashMap::new(),
             applied: HashMap::new(),
             received: HashMap::new(),
             last_receipt: None,
@@ -299,12 +292,28 @@ impl Registry {
         }
         let key = self.find_key(document.signer(), document.key())?;
         document.verify(&key.key)?;
-        self.check_key_was_usable(document.signer(), key, &hash)
+        let received = self.received.get(&hash);
+        let existed_before = |limit: Position| received.is_some_and(|r| *r < limit);
+        if let Some(limit) = self.withdrawn(document.signer().organization())
+            && !existed_before(limit)
+        {
+            return Err(Error::ApprovalWithdrawn);
+        }
+        match (key.status, key.valid_before) {
+            (KeyStatus::Invalidated(reason), limit) if !limit.is_some_and(existed_before) => {
+                Err(Error::KeyInvalidated(reason))
+            }
+            _ => Ok(()),
+        }
     }
 
     /// The records of an organization that are in effect although they were signed with a key
     /// that had been compromised by then, oldest first. A thief may have made them, for
     /// example to register an account, so the organization should review each one.
+    ///
+    /// The registrations of the `notary` organization and the first notary have no receipts,
+    /// so they are judged by their own timestamps, which their signer chose. If those are in
+    /// doubt, declare the key compromised without a start, which lists all its records.
     pub fn records_to_review(&self, organization: &OrganizationName) -> Vec<ContentHash> {
         let mut records: Vec<_> = self
             .applied
@@ -320,103 +329,34 @@ impl Registry {
     /// Whether a record was signed with a key that had been compromised by then. Recovery
     /// keys cannot be declared compromised, so this is false for records that they signed.
     fn is_suspect(&self, hash: &ContentHash, record: &AppliedRecord) -> bool {
-        // The first two registrations have no receipts, and come before everything else.
-        let received = self.received.get(hash).unwrap_or(&Position::START);
+        // The first two registrations have no receipts, so their own timestamps are used.
+        let received = self.received.get(hash).unwrap_or(&record.applied);
         self.find_key(&record.signer, &record.key).is_ok_and(|key| {
             key.status == KeyStatus::Invalidated(InvalidationReason::Compromised)
                 && key.valid_before.is_none_or(|limit| *received >= limit)
         })
     }
 
-    /// Checks that a document that names a key existed while the key could be relied on.
-    /// This does not check the document's signature.
-    fn check_key_was_usable(
-        &self,
-        signer: &PrincipalId,
-        key: &RegisteredKey,
-        document: &ContentHash,
-    ) -> Result<(), Error> {
-        let received = self.received.get(document);
-        let existed_before = |limit: Position| received.is_some_and(|r| *r < limit);
-        if let Some(limit) = self.withdrawn(signer.organization())
-            && !existed_before(limit)
-        {
-            return Err(Error::ApprovalWithdrawn);
-        }
-        match (key.status, key.valid_before) {
-            (KeyStatus::Invalidated(reason), limit) if !limit.is_some_and(existed_before) => {
-                Err(Error::KeyInvalidated(reason))
-            }
-            _ => Ok(()),
-        }
-    }
-
-    /// Checks a document's signer, that its schema is still approved, and its data against
-    /// its schema.
+    /// Checks a document's signer and checks its data against its schema, which must be
+    /// available.
     pub fn check_document(&self, document: &Document) -> Result<SchemaCheck, Error> {
         self.check_signer(document)?;
-        if let SchemaReference::Hash(reference) = document.schema()
-            && let Some(schema) = self.schemas.needs_approval(reference)
-        {
-            self.check_approval(schema, reference)?;
-        }
         self.schemas.check(document)
     }
 
-    /// Makes a schema available for checking other documents.
+    /// Checks a schema document and makes it available for checking other documents.
     ///
-    /// The first document is the `validated_schema` document, which vouches for the second,
-    /// the schema document. A receipt for the first must be in the history chain, so that
-    /// every node can tell whether it was signed while its key could be relied on.
+    /// The schema must be safe to use and must have been signed with a key that its author
+    /// has registered. If it is a new version of a schema, the previous version must be
+    /// available and have the same name and signer.
     ///
-    /// If the first document is no longer valid, because its key was compromised, this
-    /// succeeds only if another valid `validated_schema` document for the same schema was
-    /// added earlier.
-    pub fn add_schema(&mut self, validated: &Document, schema: &Document) -> Result<(), Error> {
-        let key = self.find_key(validated.signer(), validated.key())?;
-        validated.verify(&key.key)?;
-        let approval = SchemaApproval {
-            document: validated.hash(),
-            key: validated.key().clone(),
-        };
-        if !self.received.contains_key(&approval.document) {
-            return Err(Error::NoReceipt);
-        }
-        let schema_hash = schema.hash();
-        self.check_key_was_usable(validated.signer(), key, &approval.document)
-            .or_else(|error| {
-                self.check_approval(&schema_hash, &approval.document)
-                    .map_err(|_| error)
-            })?;
-        self.schemas.add(validated, schema)?;
-        let approvals = self.schema_approvals.entry(schema_hash).or_default();
-        if !approvals.contains(&approval) {
-            approvals.push(approval);
-        }
-        Ok(())
-    }
-
-    /// Checks that a schema has at least one valid approval. If it has none, the error is
-    /// the one for the approval that a document refers to.
-    fn check_approval(&self, schema: &ContentHash, reference: &ContentHash) -> Result<(), Error> {
-        let mut result = Err(Error::SchemaNotValidated);
-        for approval in self.schema_approvals.get(schema).into_iter().flatten() {
-            let signer = validator_id();
-            let key = self.find_key(&signer, &approval.key)?;
-            let check = self.check_key_was_usable(&signer, key, &approval.document);
-            if check.is_ok() {
-                return check;
-            }
-            if approval.document == *reference {
-                result = check;
-            }
-        }
-        result
-    }
-
-    /// The schemas that are available for checking documents.
-    pub fn schemas(&self) -> &SchemaSet {
-        &self.schemas
+    /// It does not matter whether the key was invalidated later. Documents refer to a schema
+    /// by its hash, which nobody can change, so they stay valid. To find out whether an author
+    /// really published a new version, use [`check_signer`](Self::check_signer).
+    pub fn add_schema(&mut self, schema: &Document) -> Result<(), Error> {
+        let key = self.find_key(schema.signer(), schema.key())?;
+        schema.verify(&key.key)?;
+        self.schemas.add(schema)
     }
 
     /// All the keys that an identity has had.
@@ -560,10 +500,15 @@ impl Registry {
                 let parent = document.signer().organization();
                 self.check_admin_record(document, parent, &record.previous)?;
                 match self.approvals.get(&record.approval) {
-                    Some(a) if a.parent == *parent && !a.withdrawn => {
+                    Some(a)
+                        if a.parent == *parent
+                            && !a.withdrawn
+                            && self.latest_approvals.get(&a.organization)
+                                == Some(&record.approval) =>
+                    {
                         Ok(Change::Withdraw(record.approval))
                     }
-                    _ => Err(Error::InvalidRecord("there is no such approval")),
+                    _ => Err(Error::InvalidRecord("there is no such approval in effect")),
                 }
             }
             AccountRegistration::TYPE => {
@@ -674,6 +619,11 @@ impl Registry {
                 if !matches {
                     return Err(Error::NotApproved);
                 }
+                if self.latest_approvals.get(&name) != record.parent_approval.as_ref() {
+                    return Err(Error::InvalidRecord(
+                        "the parent organization replaced this approval with a newer one",
+                    ));
+                }
                 if approval.withdrawn || self.withdrawn(parent).is_some() {
                     return Err(Error::ApprovalWithdrawn);
                 }
@@ -707,6 +657,18 @@ impl Registry {
             .ok_or(Error::InvalidRecord("there is no such identity"))?;
         let mut keys = old_keys.clone();
 
+        let mut listed = HashSet::new();
+        if !record.invalidate.iter().all(|i| listed.insert(&i.key)) {
+            return Err(Error::InvalidRecord("it invalidates the same key twice"));
+        }
+        let retires = |i: &Invalidation| i.status == InvalidationReason::Retired;
+        if record.invalidate_all == Some(InvalidationReason::Compromised)
+            && record.invalidate.iter().any(retires)
+        {
+            return Err(Error::InvalidRecord(
+                "it lists a key as retired but declares all keys compromised",
+            ));
+        }
         for invalidation in &record.invalidate {
             let key = keys
                 .iter_mut()
@@ -782,23 +744,23 @@ impl Registry {
             .iter()
             .filter(|k| k.status == KeyStatus::Active)
             .count();
-        // Keys that were active and that this record declares compromised.
-        let stops_a_thief = old_keys.iter().zip(&keys).any(|(old, new)| {
+        // Leaving no active key is worthwhile only to stop a thief, which retiring a key
+        // does not do.
+        let retires_a_key = old_keys.iter().zip(&keys).any(|(old, new)| {
             old.status == KeyStatus::Active
-                && new.status == KeyStatus::Invalidated(InvalidationReason::Compromised)
+                && new.status == KeyStatus::Invalidated(InvalidationReason::Retired)
         });
         if active == 0
             && record.id.is_admin()
             && signed_with != SignedWith::RecoveryKey
-            && !stops_a_thief
+            && retires_a_key
         {
             return Err(Error::InvalidRecord(
-                "this would retire the last administrator key. Add a new key in the same \
-                 change, or sign it with the recovery key",
+                "this would leave no active administrator key. Add a new key in the same \
+                 change, do not retire the last key, or sign with the recovery key",
             ));
         }
-        let may_have_several = record.id.is_admin() || record.id == validator_id();
-        if active > 1 && !may_have_several {
+        if active > 1 && !record.id.is_admin() {
             return Err(Error::InvalidRecord(
                 "this identity may have only one active key",
             ));
@@ -818,6 +780,8 @@ impl Registry {
                     organization.approval = Some(hash.clone());
                     organization.withdrawn = None;
                 }
+                self.latest_approvals
+                    .insert(approval.organization.clone(), hash.clone());
                 self.approvals.insert(hash.clone(), approval);
             }
             Change::Withdraw(approval) => {
@@ -848,6 +812,7 @@ impl Registry {
         let record = AppliedRecord {
             signer: document.signer().clone(),
             key: document.key().clone(),
+            applied: now,
         };
         self.applied.insert(hash, record);
     }

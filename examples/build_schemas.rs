@@ -15,18 +15,14 @@ use std::fmt::Write;
 use std::fs;
 use std::path::Path;
 
-use supply_link_core::records::{Record, ValidatedSchema};
 use supply_link_core::{
-    ContentHash, DataFormat, Document, Metadata, PrincipalId, SchemaReference, SignatureAlgorithm,
-    SigningKey, Timestamp,
+    DataFormat, Document, Metadata, PrincipalId, SchemaReference, SignatureAlgorithm, SigningKey,
+    Timestamp,
 };
 
-/// The schemas that the schema mechanism depends on. Documents refer directly to these. The
-/// first is the schema for schemas.
-const MECHANISM: &[&str] = &["json_schema", "validated_schema"];
-
-/// The other schemas. Documents refer to these by way of `validated_schema` documents.
-const OTHERS: &[&str] = &[
+/// The schema for schemas must be first, because the others refer to it.
+const SCHEMAS: &[&str] = &[
+    "json_schema",
     "bson_schema",
     "organization_registration",
     "suborganization_approval",
@@ -59,9 +55,8 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let mut root = SchemaReference::Root;
     let mut root_hash = String::new();
-    let mut validated_schema: Option<ContentHash> = None;
     let mut entries = String::new();
-    for name in MECHANISM.iter().chain(OTHERS) {
+    for name in SCHEMAS {
         let source = fs::read_to_string(project.join(format!("schemas/source/{name}.json")))?;
         let document = sign("json_schema", &root, source.trim_end().as_bytes())?;
         let hash = document.hash();
@@ -74,29 +69,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         } else {
             "ROOT_HASH"
         };
-        let validated = if MECHANISM.contains(name) {
-            validated_schema = Some(hash.clone());
-            "None".to_owned()
-        } else {
-            let source: serde_json::Value = serde_json::from_str(&source)?;
-            let record = ValidatedSchema {
-                schema_document: hash.clone(),
-                name: name.parse()?,
-                version: source["version"].as_u64().ok_or("the version is missing")?,
-            };
-            // The library may still have old hashes, so this does not use `Record::sign`.
-            let schema = SchemaReference::Hash(validated_schema.clone().ok_or("wrong order")?);
-            let data = serde_json::to_vec(&record)?;
-            let validated = sign(ValidatedSchema::TYPE, &schema, &data)?;
-            save(&format!("{name}.validated"), &validated)?;
-            format!(
-                "Some((
-            \"{}\",
-            include_bytes!(\"../schemas/signed/{name}.validated.document\"),
-        ))",
-                validated.hash()
-            )
-        };
         write!(
             entries,
             "    BuiltInSchema {{
@@ -104,7 +76,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         hash: \"{hash}\",
         schema: {schema},
         document: include_bytes!(\"../schemas/signed/{name}.document\"),
-        validated: {validated},
     }},
 "
         )?;
@@ -125,9 +96,6 @@ pub(crate) struct BuiltInSchema {{
     pub schema: &'static str,
     /// The stored bytes of the document.
     pub document: &'static [u8],
-    /// The hash and stored bytes of the `validated_schema` document. The schemas for
-    /// `json_schema` and `validated_schema` do not have one.
-    pub validated: Option<(&'static str, &'static [u8])>,
 }}
 
 /// The hash of the schema for schemas.
@@ -139,7 +107,7 @@ pub(crate) const SCHEMAS: &[BuiltInSchema] = &[
 "
         ),
     )?;
-    println!("Built {} schemas", MECHANISM.len() + OTHERS.len());
+    println!("Built {} schemas", SCHEMAS.len());
     println!(
         "WARNING: they were signed with a throwaway key. Before the first release, they must \
          be signed with the real key of schemas@supply-link."

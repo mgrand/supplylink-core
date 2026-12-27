@@ -2,8 +2,10 @@
 name = "supply-link-core"
 version = "0.1.0"
 edition = "2024"
+# CI builds the library with this version (decision 56). Change both together.
+rust-version = "1.89"
 description = "Core functionality library for supply-link nodes"
-license = "Apache-2.0"
+license = "Apache-2.0 AND MPL-2.0"
 repository = "https://github.com/mgrand/supplylink-core"
 readme = "README.md"
 
@@ -12,6 +14,8 @@ aws-lc-rs = { version = "1.20.0", features = ["prebuilt-nasm"] }
 base64 = "0.23.1"
 bson = "3.1.0"
 jsonschema = { version = "0.67.0", default-features = false }
+regex-syntax = { version = "0.8.12", default-features = false }
 serde = { version = "1.0.230", features = ["derive"] }
-serde_json = "1.0.157"
+# `float_roundtrip` makes different ways of writing a number, such as 1.5e200 and 15e199, equal.
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
 time = { version = "0.3.55", features = ["formatting", "parsing"] }

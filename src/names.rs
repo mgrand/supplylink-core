@@ -151,6 +151,23 @@ mod tests {
         }
     }
 
+    /// Nodes with different lists disagree about who owns names, so the list must not change
+    /// after the first release until the history chain records which list applies. See
+    /// decision 51 in `docs/architecture-decisions.md`.
+    #[test]
+    fn embedded_list_has_not_changed() {
+        let expected = "sha-384:\
+                        6ea788308e56dc5ddf320383e1131f6f26050480e6ecd74b\
+                        dac302c7e1276645e901e96e4f5c373ab01d05e894e594fb";
+        assert_eq!(
+            crate::ContentHash::of(BUILT_IN.as_bytes()).to_string(),
+            expected,
+            "the Public Suffix List has changed. Before the first release, update the expected \
+             hash. After it, restore the list, because a new one makes nodes disagree about who \
+             owns names (decision 51)"
+        );
+    }
+
     #[test]
     fn embedded_list_is_used() {
         let suffixes = PublicSuffixes::built_in();

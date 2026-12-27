@@ -30,7 +30,7 @@ use std::fmt;
 
 use serde_json::{Number, Value};
 
-use crate::Error;
+use crate::{Error, RecordType};
 
 /// The most subschemas that may have to be considered for one part of the data.
 const MAX_COST: usize = 10_000;
@@ -315,12 +315,17 @@ fn build_graph<'a>(root: &'a Value) -> Result<Vec<Node<'a>>, Error> {
             })
         };
         if let Some(target) = schema.get("$ref") {
-            let definition = target
-                .as_str()
-                .and_then(|t| t.strip_prefix("#/$defs/"))
-                .and_then(|name| Some((name, root.get("$defs")?.get(name)?)));
-            let Some((name, definition)) = definition else {
-                let target = target.as_str().unwrap_or_default();
+            let target = target.as_str().unwrap_or_default();
+            let Some(name) = target.strip_prefix("#/$defs/") else {
+                return Err(invalid(format!(
+                    "{} refers to {}. \"$ref\" must have the form \"#/$defs/name\"",
+                    location(&nodes, current),
+                    quote(target)
+                )));
+            };
+            check_name(&nodes, current, name)?;
+            let definition = root.get("$defs").and_then(|d| d.get(name));
+            let Some(definition) = definition else {
                 return Err(invalid(format!(
                     "{} refers to {}, which does not exist. Add the definition to \"$defs\" at \
                      the top of the schema, or correct the name",
@@ -354,6 +359,7 @@ fn build_graph<'a>(root: &'a Value) -> Result<Vec<Node<'a>>, Error> {
         }
         let definitions = schema.get("$defs").and_then(Value::as_object);
         for (name, subschema) in definitions.into_iter().flatten() {
+            check_name(&nodes, current, name)?;
             // Only the definitions at the top can be used by `$ref`.
             let (parent, path) = if current == 0 {
                 (None, format!("#/$defs/{name}"))
@@ -367,6 +373,20 @@ fn build_graph<'a>(root: &'a Value) -> Result<Vec<Node<'a>>, Error> {
         current += 1;
     }
     Ok(nodes)
+}
+
+/// Checks the name of a definition, which follows the same rule as a record type.
+fn check_name(nodes: &[Node], node: usize, name: &str) -> Result<(), Error> {
+    name.parse::<RecordType>().map(drop).map_err(|_| {
+        invalid(format!(
+            "{} has or uses a definition with the name {}. The name of a definition must have \
+             at most {} characters, which are lowercase letters (a to z), digits and \"_\", and \
+             must start with a letter",
+            location(nodes, node),
+            quote(name),
+            RecordType::MAX_LENGTH
+        ))
+    })
 }
 
 /// Checks that no minimum is larger than its maximum.
@@ -391,11 +411,8 @@ fn check_limits(nodes: &[Node], node: usize) -> Result<(), Error> {
 }
 
 fn is_larger(a: &Number, b: &Number) -> bool {
-    match (a.as_i128(), b.as_i128()) {
-        (Some(a), Some(b)) => a > b,
-        // Rounding cannot reverse the order, so this never finds a problem that is not there.
-        _ => a.as_f64() > b.as_f64(),
-    }
+    // This is exact, because of the limits on the numbers in documents.
+    matches!((a.as_f64(), b.as_f64()), (Some(a), Some(b)) if a > b)
 }
 
 /// Orders nodes so that each comes after all those that it leads to in place.
