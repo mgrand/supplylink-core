@@ -39,6 +39,7 @@
 
 pub mod algorithm;
 pub mod authority;
+mod bson_schema;
 mod builtin_schemas;
 pub mod document;
 mod error;
@@ -67,6 +68,6 @@ pub use names::PublicSuffixes;
 pub use notary::Notary;
 pub use principal::{OrganizationName, PrincipalId};
 pub use registry::{KeyStatus, Outcome, RegisteredKey, Registry};
-pub use schema::{RecordType, SchemaCheck, SchemaReference};
+pub use schema::{RecordType, SchemaReference};
 pub use signing::{PrivateKeyBytes, PublicKey, Signature, Signer, SigningKey};
 pub use timestamp::Timestamp;

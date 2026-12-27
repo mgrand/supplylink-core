@@ -815,7 +815,7 @@ Damaged or ambiguous data should be found before it is signed, not when another 
 tries to read it.
 
 ### Consequences
-* This does not check BSON data against its schema.
+* This does not check BSON data against its schema. Decision 58 does.
 
 Decision 54 lists the types that are not supported.
 
@@ -1328,6 +1328,52 @@ change.
   has version 16. An app can still have a newer pattern engine, because another package in it
   may require one.
 
+## 58. Rules for checking BSON data against schemas
+
+* **Date:** 2026-12-27
+* **Status:** Accepted
+* **Adds to:** Decisions 24, 50, 53 and 54
+
+### Decision
+JSON Schema describes only the types of JSON, so these rules apply to schemas for BSON data.
+Everything else works as it does for JSON.
+
+1. **Types match exactly.** `long` does not accept an `int`. A schema can list both.
+2. **Numbers are compared by value, whatever their type.** An `int` of 5 and a `decimal` of
+   5.00 are equal.
+   * Values of the types `int`, `long` and `decimal` are never rounded.
+   * For a `double`, the number in the schema is rounded to a `double` too. A `double` of 0.1
+     therefore conforms to a maximum of 0.1.
+   * NaN does not conform to any `minimum`, `maximum`, `const` or `enum`. Infinity is beyond
+     every limit.
+   * A `decimal` with more digits than the format allows is zero, as its standard says.
+3. **`const` and `enum` contain plain JSON values.** Field names that start with `$` are not
+   allowed in these values.
+4. **The order of items in an array matters, but the order of fields does not.**
+5. **`minLength`, `maxLength` and `pattern` apply only to the type `string`.** Lengths count
+   Unicode characters.
+6. **A rule that can never apply makes a schema invalid.** This is so if `bsonType`, in the same
+   subschema, allows no type that a keyword applies to, such as `minimum` with `date`. It is
+   also so if it does not allow the type of a value in `const` or `enum`.
+7. **A failed check gives the same kind of error as for JSON,** with the place and the reason.
+
+### Reason
+* Exact comparison is the reason to use the types `long` and `decimal`.
+* MongoDB can write values such as dates in JSON, as in `{"$date": ...}`. Reserving `$` lets us
+  support that later without changing the meaning of an existing schema.
+* The author of a rule that has no effect probably believes that it works.
+
+### Consequences
+* The library reads BSON data directly. Converting it to JSON would lose the types and the exact
+  values of numbers. A test compares the results with those for JSON.
+* The checker does not use recursion, so deeply nested data cannot overflow the small stacks that
+  threads on phones can have.
+* A document either conforms to its schema or is rejected. There is no longer a result that
+  says it was not checked.
+* Schemas cannot require a particular date, or limit dates or the size of binary data. A limit
+  cannot have more than 15 digits (decision 53). A new version of `bson_schema` could add these.
+* Rule 6 does not apply to schemas for JSON.
+
 ## Open Questions
 These have not been decided. Each will become a numbered entry when it is.
 
@@ -1390,7 +1436,7 @@ All of these must be done before the core library is released for the first time
 ## To Do
 These tasks have no planned date, except where a place in the order is given.
 
-* After the work on checking BSON data against schemas: replace the design of the history chain
+* The next task: replace the design of the history chain
   with a hash table. Today every node must read the whole chain and keep what it learns in
   memory. In a measurement, 1 million receipts needed about 5 GB of downloads and 105 MB of
   memory, which is too much for a phone. The new design must still settle which of two

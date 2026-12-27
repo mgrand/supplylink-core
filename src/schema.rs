@@ -30,6 +30,7 @@ use jsonschema::{Draft, PatternOptions, ValidationError, Validator};
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::bson_schema::BsonSchema;
 use crate::builtin_schemas::{BuiltInSchema, ROOT_HASH, SCHEMAS};
 use crate::pattern_size::{Unsupported, pattern_size};
 use crate::{ContentHash, DataFormat, Document, Error, PrincipalId, schema_safety};
@@ -144,18 +145,7 @@ pub(crate) fn check_built_in(record_type: &str, data: &[u8]) -> Result<(), Error
     static BUILT_IN: LazyLock<SchemaSet> = LazyLock::new(SchemaSet::new);
     let schema = BUILT_IN.schemas.values().find(|s| s.name.0 == record_type);
     let schema = schema.expect("every record has a built-in schema");
-    check_json(schema.validator.as_ref().expect("records are JSON"), data)
-}
-
-/// The result of checking a document against its schema.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[must_use]
-#[non_exhaustive]
-pub enum SchemaCheck {
-    /// The data conforms to the schema.
-    Conforms,
-    /// The data is BSON, which cannot be checked against a schema yet.
-    NotChecked,
+    schema.checker.check(DataFormat::Json, data)
 }
 
 /// The data of a schema document.
@@ -177,8 +167,14 @@ struct Schema {
     signer: PrincipalId,
     /// Whether this is a built-in schema.
     built_in: bool,
-    /// How to check JSON. There is none for BSON.
-    validator: Option<Validator>,
+    checker: Checker,
+}
+
+/// How to check data against a schema.
+#[derive(Clone)]
+enum Checker {
+    Json(Validator),
+    Bson(Box<BsonSchema>),
 }
 
 /// The schemas that are available for checking documents.
@@ -240,7 +236,7 @@ impl SchemaSet {
         let data = read_data(document)?;
         // This has clearer messages than the schema for schemas, so it comes first.
         schema_safety::check(&data.schema)?;
-        let _ = self.check(document)?;
+        self.check(document)?;
         check_patterns(&data.schema)?;
         let schema = read(document, &data, false)?;
 
@@ -271,11 +267,11 @@ impl SchemaSet {
 
     /// Checks a document against the schema that it refers to. This does not verify the
     /// document's signature.
-    pub(crate) fn check(&self, document: &Document) -> Result<SchemaCheck, Error> {
+    pub(crate) fn check(&self, document: &Document) -> Result<(), Error> {
         let record_type = document.record_type();
         let schema = match document.schema() {
             // Reading the document established that it is the built-in one.
-            SchemaReference::Root => return Ok(SchemaCheck::Conforms),
+            SchemaReference::Root => return Ok(()),
             SchemaReference::Hash(hash) => self.schemas.get(hash),
         };
         let schema = schema.ok_or_else(|| Error::UnknownSchema(document.schema().clone()))?;
@@ -292,12 +288,17 @@ impl SchemaSet {
                 version: schema.version,
             });
         }
-        match (&schema.validator, document.data_format()) {
-            (Some(validator), DataFormat::Json) => {
-                check_json(validator, document.data())?;
-                Ok(SchemaCheck::Conforms)
-            }
-            (None, DataFormat::Bson) => Ok(SchemaCheck::NotChecked),
+        schema
+            .checker
+            .check(document.data_format(), document.data())
+    }
+}
+
+impl Checker {
+    fn check(&self, format: DataFormat, data: &[u8]) -> Result<(), Error> {
+        match (self, format) {
+            (Self::Json(validator), DataFormat::Json) => check_json(validator, data),
+            (Self::Bson(schema), DataFormat::Bson) => schema.check(data),
             _ => Err(Error::SchemaViolation(
                 "the schema is for the other data format".to_owned(),
             )),
@@ -316,13 +317,17 @@ fn read_data(document: &Document) -> Result<SchemaData, Error> {
 
 /// Prepares a schema for use. The data is that of the document.
 fn read(document: &Document, data: &SchemaData, built_in: bool) -> Result<Schema, Error> {
-    let is_json = document.record_type().as_str() == JSON_SCHEMA;
+    let checker = if document.record_type().as_str() == JSON_SCHEMA {
+        Checker::Json(compile(&data.schema)?)
+    } else {
+        Checker::Bson(Box::new(BsonSchema::new(&data.schema)?))
+    };
     Ok(Schema {
         name: data.name.parse()?,
         version: data.version,
         signer: document.signer().clone(),
         built_in,
-        validator: is_json.then(|| compile(&data.schema)).transpose()?,
+        checker,
     })
 }
 
@@ -336,7 +341,8 @@ fn parse_json(data: &[u8]) -> Result<Value, Error> {
     serde_json::from_slice(data).map_err(|e| Error::SchemaViolation(e.to_string()))
 }
 
-fn compile(schema: &Value) -> Result<Validator, Error> {
+/// Prepares a schema for JSON.
+pub(crate) fn compile(schema: &Value) -> Result<Validator, Error> {
     // This pattern engine takes linear time, so a pattern cannot be made to run forever.
     jsonschema::options()
         .with_draft(Draft::Draft202012)
@@ -345,14 +351,17 @@ fn compile(schema: &Value) -> Result<Validator, Error> {
         .map_err(|e| Error::InvalidSchema(describe(&e)))
 }
 
-/// Describes a problem and where in the data it is. The description may quote the data, so
-/// its length is limited.
+/// Describes a problem and where in the data it is.
 fn describe(error: &ValidationError) -> String {
     let place = match error.instance_path().as_str() {
         "" => "at the top level".to_owned(),
         path => format!("at {path:?}"),
     };
-    let mut description = format!("{place}: {error}");
+    shorten(format!("{place}: {error}"))
+}
+
+/// Limits the length of a description, because it may quote the data.
+pub(crate) fn shorten(mut description: String) -> String {
     if let Some((end, _)) = description.char_indices().nth(MAX_DESCRIPTION_LENGTH) {
         description.truncate(end);
         description.push_str("...");
@@ -545,8 +554,11 @@ mod tests {
             assert_eq!(document.signer().to_string(), "schemas@supply-link");
             // Check even the root against itself, which `check` takes for granted.
             let data = parse_json(document.data()).unwrap();
-            root.validator.as_ref().unwrap().validate(&data).unwrap();
-            assert_eq!(set.check(&document), Ok(SchemaCheck::Conforms));
+            assert_eq!(
+                root.checker.check(DataFormat::Json, document.data()),
+                Ok(())
+            );
+            assert_eq!(set.check(&document), Ok(()));
             assert_eq!(schema_safety::check(&data["schema"]), Ok(()));
         }
     }
@@ -623,7 +635,7 @@ mod tests {
         for _ in 0..2 {
             assert_eq!(set.add(&schema), Ok(()));
         }
-        assert_eq!(set.check(&product(&hash, good)), Ok(SchemaCheck::Conforms));
+        assert_eq!(set.check(&product(&hash, good)), Ok(()));
         for data in ["{}", r#"{"sku":"abc"}"#, r#"{"sku":[]}"#] {
             let result = set.check(&product(&hash, data));
             assert!(matches!(result, Err(Error::SchemaViolation(_))));
@@ -856,7 +868,7 @@ mod tests {
         for hash in [&first.hash(), &second.hash()] {
             let data = br#"{"sku":"A"}"#;
             let product = document("admin@b", "product", hash, DataFormat::Json, data);
-            assert_eq!(set.check(&product), Ok(SchemaCheck::Conforms));
+            assert_eq!(set.check(&product), Ok(()));
         }
     }
 
@@ -907,11 +919,8 @@ mod tests {
             };
             set.check(&document("admin@b", "product", schema, format, data))
         };
-        assert_eq!(check(&first, DataFormat::Json), Ok(SchemaCheck::Conforms));
-        assert_eq!(
-            check(&second, DataFormat::Bson),
-            Ok(SchemaCheck::NotChecked)
-        );
+        assert_eq!(check(&first, DataFormat::Json), Ok(()));
+        assert_eq!(check(&second, DataFormat::Bson), Ok(()));
         for (schema, format) in [(&first, DataFormat::Bson), (&second, DataFormat::Json)] {
             assert!(matches!(
                 check(schema, format),
@@ -921,23 +930,32 @@ mod tests {
     }
 
     #[test]
-    fn bson_is_reported_as_not_checked() {
+    fn bson_documents_are_checked() {
         let mut set = SchemaSet::new();
-        let schema = document(
-            "admin@a",
-            BSON_SCHEMA,
-            &built_in_schema(BSON_SCHEMA).unwrap(),
-            DataFormat::Json,
-            br#"{"name":"product","version":1,"schema":{"bsonType":"object"}}"#,
-        );
-        set.add(&schema).unwrap();
-        let product = document(
-            "admin@b",
-            "product",
-            &schema.hash(),
-            DataFormat::Bson,
-            b"\x05\0\0\0\0",
-        );
-        assert_eq!(set.check(&product), Ok(SchemaCheck::NotChecked));
+        let schema = |rule: &str| {
+            let data = format!(r#"{{"name":"product","version":1,"schema":{rule}}}"#);
+            let root = built_in_schema(BSON_SCHEMA).unwrap();
+            let data = data.as_bytes();
+            document("admin@a", BSON_SCHEMA, &root, DataFormat::Json, data)
+        };
+        let good =
+            schema(r#"{"required":["price"],"properties":{"price":{"bsonType":"decimal"}}}"#);
+        set.add(&good).unwrap();
+        let price: bson::Decimal128 = "9.99".parse().unwrap();
+        let check = |data: bson::Document| {
+            let data = data.to_vec().unwrap();
+            let format = DataFormat::Bson;
+            set.check(&document("admin@b", "product", &good.hash(), format, &data))
+        };
+        assert_eq!(check(bson::doc! { "price": price }), Ok(()));
+        for data in [bson::doc! {}, bson::doc! { "price": 9.99 }] {
+            assert!(matches!(check(data), Err(Error::SchemaViolation(_))));
+        }
+
+        let mistaken = schema(r#"{"properties":{"made":{"bsonType":"date","minimum":5}}}"#);
+        assert!(matches!(
+            SchemaSet::new().add(&mistaken),
+            Err(Error::InvalidSchema(reason)) if reason.contains("has no effect")
+        ));
     }
 }
