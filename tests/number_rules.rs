@@ -4,7 +4,7 @@
 mod common;
 
 use common::*;
-use supply_link_core::{Error, SchemaCheck, SchemaReference};
+use supply_link_core::{Error, SchemaReference};
 
 #[test]
 fn numbers_conform_to_the_same_schemas_with_any_features() {
@@ -50,7 +50,7 @@ fn numbers_conform_to_the_same_schemas_with_any_features() {
             node.check_document(&cake)
         };
         for number in conforming {
-            assert_eq!(check(number), Ok(SchemaCheck::Conforms), "{rule} {number}");
+            assert_eq!(check(number), Ok(()), "{rule} {number}");
         }
         for number in others {
             let result = check(number);

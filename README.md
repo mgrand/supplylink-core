@@ -83,8 +83,8 @@ These parts work today:
   invalidating their keys.
 * A single notary, which gives evidence of when documents were received and settles
   competing registrations.
-* Record types defined by schemas, which anyone can publish and every node checks. BSON data
-  is not checked against its schema yet.
+* Record types defined by schemas, which anyone can publish and every node checks. JSON
+  and BSON data must conform to its schema.
 
 These parts have not been started: the distributed hash map, reputation ratings, trust
 scores and Merkle trees.

@@ -16,7 +16,7 @@ use crate::records::{
 use crate::schema::SchemaSet;
 use crate::{
     ContentHash, Document, Error, KeyStore, OrganizationName, PrincipalId, PublicKey,
-    PublicSuffixes, RegistrationAuthority, SchemaCheck, Signer, Timestamp,
+    PublicSuffixes, RegistrationAuthority, Signer, Timestamp,
 };
 
 const NOTARY: &str = "notary";
@@ -341,7 +341,7 @@ impl Registry {
 
     /// Checks a document's signer and checks its data against its schema, which must be
     /// available.
-    pub fn check_document(&self, document: &Document) -> Result<SchemaCheck, Error> {
+    pub fn check_document(&self, document: &Document) -> Result<(), Error> {
         self.check_signer(document)?;
         self.schemas.check(document)
     }
@@ -435,7 +435,7 @@ impl Registry {
     }
 
     fn check_receipt(&self, document: &Document, receipt: &Document) -> Result<Receipt, Error> {
-        let _ = self.schemas.check(receipt)?;
+        self.schemas.check(receipt)?;
         let details = Receipt::read(receipt)?;
         if !receipt.signer().is_notary() {
             return Err(Error::NotAuthorized);
@@ -463,7 +463,7 @@ impl Registry {
 
     /// Works out the effect that a record would have if it were next in the history chain.
     fn evaluate(&self, document: &Document, now: Position) -> Result<Change, Error> {
-        let _ = self.schemas.check(document)?;
+        self.schemas.check(document)?;
         // Anyone can send a record again. An old recovery record must not take effect twice.
         if self.applied.contains_key(&document.hash()) {
             return Err(Error::InvalidRecord("the record has already taken effect"));

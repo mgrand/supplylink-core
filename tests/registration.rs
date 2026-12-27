@@ -12,8 +12,7 @@ use supply_link_core::records::{
 };
 use supply_link_core::{
     Document, Error, KeyStatus, KeyStore, KnownRegistrations, MemoryKeyStore, Notary, Outcome,
-    PrincipalId, PublicSuffixes, Registry, SchemaCheck, SchemaReference, SignatureAlgorithm,
-    SigningKey,
+    PrincipalId, PublicSuffixes, Registry, SchemaReference, SignatureAlgorithm, SigningKey,
 };
 
 use InvalidationReason::{Compromised, Retired};
@@ -1176,7 +1175,7 @@ fn every_node_checks_schemas() {
     let unknown = Err(Error::UnknownSchema(reference.clone()));
     assert_eq!(node.check_document(&good), unknown);
     assert_eq!(node.add_schema(&schema), Ok(()));
-    assert_eq!(node.check_document(&good), Ok(SchemaCheck::Conforms));
+    assert_eq!(node.check_document(&good), Ok(()));
     let bad = node.check_document(&cake("{}"));
     assert!(matches!(bad, Err(Error::SchemaViolation(_))));
 }
@@ -1207,7 +1206,7 @@ fn schema_stays_usable_after_its_authors_key_is_invalidated() {
         let mut new = network.registry().clone();
         new.add_schema(&schema).unwrap();
         for node in [&running, &new] {
-            assert_eq!(node.check_document(&cake), Ok(SchemaCheck::Conforms));
+            assert_eq!(node.check_document(&cake), Ok(()));
             // It is still possible to find out that the key is no longer good.
             let invalidated = Err(Error::KeyInvalidated(status));
             assert_eq!(node.check_signer(&schema), invalidated);

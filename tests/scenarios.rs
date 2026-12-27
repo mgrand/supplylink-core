@@ -52,7 +52,7 @@ fn trace(
             return Err(Problem::Altered);
         }
         let document = Document::from_bytes(bytes).map_err(Problem::Invalid)?;
-        let _ = registry
+        registry
             .check_document(&document)
             .map_err(Problem::Invalid)?;
         let data: Value = serde_json::from_slice(document.data()).unwrap();
