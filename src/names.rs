@@ -15,7 +15,15 @@ const BUILT_IN: &str = include_str!("../data/public_suffix_list.dat");
 /// Copies share one list, so making them is cheap.
 #[derive(Clone, Default)]
 pub struct PublicSuffixes {
-    rules: Arc<HashSet<String>>,
+    list: Arc<List>,
+}
+
+#[derive(Default)]
+struct List {
+    rules: HashSet<String>,
+    /// The names that public suffixes are under. For example, `*.ck` makes every name
+    /// directly under `ck` a public suffix, but the list has no rule for `ck` itself.
+    parents: HashSet<String>,
 }
 
 impl PublicSuffixes {
@@ -27,15 +35,35 @@ impl PublicSuffixes {
     }
 
     /// Reads a list in the format used by <https://publicsuffix.org>.
+    ///
+    /// The section for private domains is ignored. It describes how companies divide up
+    /// their own domains, and each company should control the names under its domain.
     pub fn parse(text: &str) -> Self {
-        let rules = text
+        let mut is_private = false;
+        let rules: HashSet<String> = text
             .lines()
+            .filter(|line| {
+                if line.contains("===BEGIN PRIVATE DOMAINS===") {
+                    is_private = true;
+                } else if line.contains("===END PRIVATE DOMAINS===") {
+                    is_private = false;
+                }
+                !is_private
+            })
             .filter_map(|line| line.split_whitespace().next())
             .filter(|rule| !rule.starts_with("//"))
             .map(str::to_owned)
             .collect();
+        // An exception, which starts with `!`, is a name that is not a public suffix.
+        let suffixes = rules.iter().filter(|rule| !rule.starts_with('!'));
+        let parents = suffixes
+            .flat_map(|rule| {
+                rule.match_indices('.')
+                    .map(|(i, _)| rule[i + 1..].to_owned())
+            })
+            .collect();
         Self {
-            rules: Arc::new(rules),
+            list: Arc::new(List { rules, parents }),
         }
     }
 
@@ -44,11 +72,11 @@ impl PublicSuffixes {
     ///
     /// A name that ends in a public suffix is an organization if it has exactly one part
     /// before the suffix. Any other name is an organization if it has only one part. It is
-    /// an error if the name is itself a public suffix.
+    /// an error if the name is itself a public suffix, or if public suffixes are under it.
     pub fn parent(&self, name: &OrganizationName) -> Result<Option<OrganizationName>, Error> {
         let parts: Vec<&str> = name.as_str().split('.').collect();
         let suffix_length = self.suffix_length(&parts);
-        if parts.len() == suffix_length {
+        if parts.len() == suffix_length || self.list.parents.contains(name.as_str()) {
             return Err(Error::NameNotAllowed);
         }
         if parts.len() == suffix_length + 1 {
@@ -61,13 +89,13 @@ impl PublicSuffixes {
     fn suffix_length(&self, parts: &[&str]) -> usize {
         let from = |i: usize| parts[i..].join(".");
         let count = parts.len();
-        if let Some(i) = (0..count).find(|i| self.rules.contains(&format!("!{}", from(*i)))) {
+        if let Some(i) = (0..count).find(|i| self.list.rules.contains(&format!("!{}", from(*i)))) {
             return count - i - 1;
         }
         (0..count)
             .find(|&i| {
-                self.rules.contains(&from(i))
-                    || (i + 1 < count && self.rules.contains(&format!("*.{}", from(i + 1))))
+                self.list.rules.contains(&from(i))
+                    || (i + 1 < count && self.list.rules.contains(&format!("*.{}", from(i + 1))))
             })
             .map_or(0, |i| count - i)
     }
@@ -77,7 +105,7 @@ impl fmt::Debug for PublicSuffixes {
     /// Gives only the number of rules, because there are thousands.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("PublicSuffixes")
-            .field("rules", &self.rules.len())
+            .field("rules", &self.list.rules.len())
             .finish()
     }
 }
@@ -88,7 +116,9 @@ mod tests {
 
     #[test]
     fn finds_the_parent_of_a_name() {
-        let list = "// comment\n\ncom\nuk\nco.uk\n*.ck\n!www.ck\nck\n";
+        let list = "// comment\n\ncom\nuk\nco.uk\n*.ck\n!www.ck\n*.sch.uk\n\
+                    // ===BEGIN PRIVATE DOMAINS===\nshop.example.com\n\
+                    // ===END PRIVATE DOMAINS===\norg\n";
         let suffixes = PublicSuffixes::parse(list);
         let parent = |name: &str| {
             suffixes
@@ -109,10 +139,14 @@ mod tests {
             ("a.east.janesbakery", "east.janesbakery"),
             ("east.example.com", "example.com"),
             ("a.www.ck", "www.ck"),
+            ("shop.example.com", "example.com"),
+            ("a.shop.example.com", "shop.example.com"),
         ] {
             assert_eq!(parent(name), Ok(Some(expected.to_owned())), "{name}");
         }
-        for name in ["com", "uk", "co.uk", "b.ck"] {
+        for name in [
+            "com", "uk", "co.uk", "b.ck", "ck", "sch.uk", "a.sch.uk", "org",
+        ] {
             assert_eq!(parent(name), Err(Error::NameNotAllowed), "{name}");
         }
     }
@@ -130,16 +164,36 @@ mod tests {
         ] {
             assert_eq!(parent(name), Ok(None), "{name}");
         }
-        for name in ["com", "co.uk", "github.io"] {
+        for name in [
+            "com",
+            "co.uk",
+            "ck",
+            "foo.ck",
+            "np",
+            "za",
+            "sch.uk",
+            "kawasaki.jp",
+        ] {
             assert_eq!(parent(name), Err(Error::NameNotAllowed), "{name}");
+        }
+        // Companies control the names under their own domains.
+        for (name, expected) in [
+            ("amazonaws.com", None),
+            ("s3.amazonaws.com", Some("amazonaws.com")),
+            ("bucket.s3.amazonaws.com", Some("s3.amazonaws.com")),
+            ("github.io", None),
+            ("jane.github.io", Some("github.io")),
+        ] {
+            let expected = expected.map(|p| p.parse().unwrap());
+            assert_eq!(parent(name), Ok(expected), "{name}");
         }
     }
 
     #[test]
     fn built_in_list_is_shared() {
         let list = PublicSuffixes::built_in();
-        assert!(Arc::ptr_eq(&list.rules, &PublicSuffixes::built_in().rules));
-        assert!(Arc::ptr_eq(&list.rules, &list.clone().rules));
+        assert!(Arc::ptr_eq(&list.list, &PublicSuffixes::built_in().list));
+        assert!(Arc::ptr_eq(&list.list, &list.clone().list));
     }
 
     #[test]

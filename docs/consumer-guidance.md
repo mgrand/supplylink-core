@@ -30,6 +30,16 @@ organization cannot recover from the loss of its other keys. If it is stolen, th
 can take over the organization. Consumers should help people to store it offline, to make
 a backup, and to understand why both matter.
 
+## Replacing Administrator Keys
+When an administrator replaces a key, such as for a new phone, consumers should add the new
+key and retire the old one in the same change. The core library does not let an
+administrator retire the last administrator key without adding another.
+
+An administrator can still declare the last key compromised, to stop a thief at once. Until
+the recovery key is used to add a new key, the organization then cannot register accounts,
+change keys or approve suborganizations. Consumers should warn about this first, and should
+do the same before the recovery key is used to invalidate the last administrator key.
+
 ## Declaring Keys Compromised
 A recovery key can declare all the keys of an identity compromised in one step. This
 includes keys that were retired long ago, because a thief may have retired a stolen key to
@@ -39,6 +49,39 @@ with those keys.
 Consumers should explain this before a person does it. A person who knows which keys were
 stolen, and when, can keep more documents valid by listing those keys individually with the
 time that the compromise may have begun.
+
+## Reviewing What a Thief Did
+Declaring a key compromised does not undo the registration records that were signed with it.
+For example, an account that a thief registered keeps working until its key is invalidated.
+
+The core library's `records_to_review` function lists the records that were signed with an
+administrator key after it was compromised. After such a key is declared compromised,
+consumers should show this list to the owner, explain what each record did, and offer to
+reverse it, such as by invalidating the key of an account or withdrawing the approval of a
+suborganization.
+
+## Withdrawing and Restoring Suborganizations
+Withdrawing the approval of a suborganization stops all its keys and those of the
+suborganizations below it. A parent can restore it with a new approval that names its
+current recovery key, which the core library's `recovery_key` function returns.
+
+Restoring a suborganization also makes the documents valid that it signed while its approval
+was withdrawn. Consumers should say so before an administrator restores one, and should
+explain why the approval was withdrawn if that is known.
+
+## Publishing Schemas
+A schema can be used only after a schema validator has approved it and a notary has issued a
+receipt for the approval. Consumers that publish schemas should do both, and should make the
+schema document, the approval and the receipt available to others.
+
+If a validator's key is declared compromised, the approval may become invalid, and so may
+the documents that rely on it. Asking a validator to approve the same schema document again
+makes them valid again.
+
+## Names Under Another Company's Domain
+Some companies sell names under their own domains, such as `uk.com`. The core library treats
+such a name as a suborganization, which needs the company's approval. Consumers can suggest
+registering a single word, such as `janesbakery`, instead.
 
 ## Unverified Organizations
 Anyone can register an unused organization name. Consumers must clearly show when an

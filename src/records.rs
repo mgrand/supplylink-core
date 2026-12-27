@@ -84,13 +84,15 @@ pub struct OrganizationRegistration {
     pub parent_approval: Option<ContentHash>,
 }
 
-/// Approves the registration of a suborganization. Signed by the parent's administrator.
+/// Approves the registration of a suborganization, or restores a suborganization after its
+/// approval was withdrawn. Signed by the parent's administrator.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SuborganizationApproval {
     /// The name of the suborganization.
     pub organization: OrganizationName,
-    /// The hash of the recovery key that the suborganization will use.
+    /// The hash of the recovery key that the suborganization will use, or of its current one
+    /// if it is already registered.
     pub recovery_key: ContentHash,
     /// The parent organization's previous record.
     pub previous: ContentHash,
@@ -118,7 +120,11 @@ pub struct AccountRegistration {
     pub previous: ContentHash,
 }
 
-/// Adds and invalidates keys of one identity. Signed by the organization's administrator.
+/// Adds and invalidates keys of one identity. Signed by the organization's administrator or
+/// with its recovery key.
+///
+/// A change that has no effect is rejected. So is one in which an administrator retires the
+/// last active administrator key without adding another.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct KeyChange {
@@ -130,8 +136,9 @@ pub struct KeyChange {
     /// Keys to invalidate.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub invalidate: Vec<Invalidation>,
-    /// Invalidates every key that the identity already has. Only allowed when the record
-    /// is signed with the recovery key.
+    /// Invalidates all of the identity's keys. `Retired` applies to its active keys.
+    /// `Compromised` applies to every earlier key, except those that `invalidate` lists as
+    /// compromised. Only allowed when the record is signed with the recovery key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub invalidate_all: Option<InvalidationReason>,
     /// The organization's previous record, or any earlier one if this record is signed with

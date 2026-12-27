@@ -160,6 +160,8 @@ registered `com` could claim control of every name that ends in `.com`.
 * If a new public suffix matches a name that is already registered, the existing
   registration is honored.
 
+Decision 42 adds rules for names above public suffixes and for private suffixes.
+
 ## 8. Shared configuration starts as a signed file
 
 * **Date:** 2026-12-25
@@ -361,6 +363,9 @@ The algorithm name is followed by a `:` and the signature in unpadded base64url:
 Timestamps use the form `YYYY-MM-DDThh:mm:ss`, an optional `.` and digits, and then
 `Z` or an offset such as `-05:00`. Other ISO 8601 forms are not accepted.
 
+Decision 24 adds two required envelope fields, and decision 48 limits the digits in a
+timestamp.
+
 ### Reason
 The envelope makes a document self-descriptive, so a signature needs no separate label
 to show that it was made for supply-link.
@@ -410,6 +415,8 @@ administrator without sharing a private key.
 * The recovery key overrides administrator key pairs. It may invalidate all of them and
   add a new one, and they cannot prevent this.
 * Only the recovery key may replace the recovery key.
+* Decision 38 limits what a recovery key may sign. Decision 45 limits how an administrator
+  may retire the last administrator key pair.
 * Every key pair has one of these statuses:
 
 | Status | Documents signed while it was active | New documents |
@@ -424,8 +431,7 @@ the owner out of the organization permanently.
 
 ### Consequences
 * Because signers choose their own timestamps, evidence from someone other than the
-  signer is needed to show when a document was signed. How this is provided is not
-  decided.
+  signer is needed to show when a document was signed. Notaries provide it (decision 20).
 
 ## 20. Notaries provide evidence of registration and time
 
@@ -441,7 +447,8 @@ the owner out of the organization permanently.
   administrator key pair. The registration is pending until a notary issues a receipt
   for it.
 * Later changes to an organization's key pairs also need a receipt. Other documents need
-  one only when proof of time matters.
+  one only when proof of time matters, as it always does for the approvals of schemas
+  (decision 43).
 * Notaries are identities that end with `@notary` or `.notary`, such as `first@notary`
   or `first@east.notary`.
 * `admin@notary` is used only to sign the registrations of other notaries.
@@ -480,8 +487,9 @@ in different jurisdictions.
   registration of the `notary` organization is trusted. All code that needs this answer
   gets it through the abstraction.
 * The first implementation uses a built-in starting point: the hash of the `notary`
-  organization's registration document is part of the core library. This is the only
-  registration that is accepted without a receipt.
+  organization's registration document is part of the core library. Only this
+  registration, and the registration of the first notary that directly follows it, are
+  accepted without a receipt.
 
 ### Reason
 No notary exists before the `notary` organization, so its own registration cannot have
@@ -510,6 +518,8 @@ be part of `janesbakery`.
 ### Consequences
 * A suborganization's registration is not valid without its parent's approval.
 * `admin@notary` can shut down a suborganization of `notary` by withdrawing approval.
+
+Decision 47 adds that a parent can restore a suborganization.
 
 ## 23. The history chain decides between conflicting records
 
@@ -645,7 +655,8 @@ device is not practical.
   and trusted by hash.
 * A schema validator rejects schemas that could make checking data take an unreasonable
   amount of time or memory. It checks that a new version of a schema follows the rules in
-  decision 26.
+  decision 26. Decisions 40 and 44 add further checks.
+* Decision 43 adds that the approval must have a receipt and can be repeated.
 
 ### Reason
 Schemas from strangers can cause harm in many ways, so forbidding particular features is
@@ -757,7 +768,7 @@ The hash that refers to a public key is calculated over the name of the key's al
 Two future algorithms could have keys of the same length. The hash then still identifies a
 key for one algorithm, without relying on other checks.
 
-## 34. JSON data is an object without repeated field names
+## 34. JSON data and envelopes are objects without repeated field names
 
 * **Date:** 2026-12-26
 * **Status:** Accepted
@@ -766,6 +777,8 @@ key for one algorithm, without relying on other checks.
 * JSON data in a document must be a JSON object. Other JSON values, such as `42` or
   `[1, 2]`, are rejected.
 * No object in the data, at any depth, may contain the same field name twice.
+* The same applies to the envelope of a document in format version 1.0, including fields
+  that the core library does not know. Such fields are otherwise accepted.
 
 ### Reason
 BSON data is always a set of named fields, so both formats now follow the same rule. Named
@@ -928,6 +941,160 @@ control back to whoever has the old copy.
 * The library does not check whether different organizations have registered the same key.
   Every document names its signer as well as its key, so this does not affect signatures.
 
+## 42. Names above public suffixes are blocked, and private suffixes are ignored
+
+* **Date:** 2026-12-26
+* **Status:** Accepted
+* **Adds to:** Decision 7
+
+### Decision
+* A name cannot be registered if any public suffix is under it. For example, the Public
+  Suffix List has the rule `*.ck` but none for `ck` itself, and `ck` cannot be registered.
+* The section of the Public Suffix List for private domains is ignored. `github.io` can
+  therefore be registered, and `jane.github.io` is one of its suborganizations.
+
+### Reason
+Otherwise, a stranger could register the suffix of a whole country. The private section
+describes how companies divide up their own domains. Using it would keep a company from
+controlling the names under its own domain.
+
+### Consequences
+* Some companies sell names under their own domains, such as `uk.com`. A business that has
+  such a name needs that company's approval to register it, or can register a single word.
+
+## 43. Approvals of schemas need receipts and can be repeated
+
+* **Date:** 2026-12-26
+* **Status:** Accepted
+* **Adds to:** Decision 28
+
+### Decision
+* A `validated_schema` document is accepted only if there is a notary's receipt for it in
+  the history chain. The schemas that are built into the library do not need one.
+* Each time that a document is checked, its schema must have an approval that is still
+  valid. An approval stays valid if its key is retired, and becomes invalid if the key is
+  found to have been compromised before the approval was received.
+* If an approval becomes invalid, a schema validator can approve the same schema document
+  again. Documents that refer to the first approval are then valid again.
+
+### Reason
+Without a receipt, nothing shows whether a schema was approved before its validator's key
+was invalidated. Nodes that had already loaded the schema would disagree with new ones.
+
+If an approval could not be repeated, the theft of one validator's key could permanently
+invalidate the documents of honest businesses.
+
+### Consequences
+* Publishing a schema includes getting a receipt for its approval.
+* A node that is given a schema whose first approval is invalid must load a valid approval
+  before the invalid one.
+
+## 44. Schema validators check every definition and every pair of limits
+
+* **Date:** 2026-12-26
+* **Status:** Accepted
+
+### Decision
+These rules apply to schemas for both JSON and BSON.
+
+* The safety rules apply to every definition in `$defs`, whether or not anything uses it.
+* A schema is rejected if a minimum is larger than the maximum beside it, for the length of
+  text, the length of an array or the value of a number.
+
+### Reason
+The approval of a schema is permanent, so mistakes should be found before it is published.
+Once schemas can include other schemas, a definition that nothing uses now may be used.
+
+### Consequences
+* Only limits in the same part of a schema are compared. A schema that nothing can conform
+  to is still accepted if the conflict is between different parts.
+
+## 45. An administrator cannot retire the last administrator key pair
+
+* **Date:** 2026-12-26
+* **Status:** Accepted
+* **Adds to:** Decision 19
+
+### Decision
+* A key change that is signed by an administrator is rejected if it retires the last active
+  `admin` key pair without adding another.
+* An administrator may still declare the last key pair compromised.
+* The recovery key may do both.
+* This does not apply to other identities. Retiring the only key pair of an identity is the
+  normal way to close it.
+
+### Reason
+Retiring the old key before adding the new one is an easy mistake. It would lock the
+organization out until its recovery key, which should be kept offline, is used.
+
+If a key is stolen and the recovery key is not at hand, stopping the thief at once is worth
+being locked out for a while.
+
+## 46. Records signed with a compromised key stay in effect but are reported
+
+* **Date:** 2026-12-26
+* **Status:** Accepted
+* **Adds to:** Decision 19
+
+### Decision
+* A registration record that took effect stays in effect if the key that signed it is later
+  declared compromised.
+* If the record was received after the compromise began, checking its signer reports that
+  the key was compromised.
+* The core library can list these records for an organization, so that its owner can review
+  them.
+
+### Reason
+Honest records may depend on earlier ones, and other nodes may have relied on them, so
+undoing them automatically could cause more harm than the thief did. The owner can reverse
+what a thief did with new records, but must be able to find it.
+
+### Consequences
+* An account that a thief registered works until its key is invalidated. See
+  `consumer-guidance.md`.
+* Recovery keys can be replaced but not declared compromised, so records that were signed
+  with a stolen recovery key are not listed.
+
+## 47. A parent can restore a suborganization after withdrawing its approval
+
+* **Date:** 2026-12-26
+* **Status:** Accepted
+* **Adds to:** Decision 22
+
+### Decision
+* An approval for a suborganization that is registered and approved is rejected.
+* If the approval of a registered suborganization was withdrawn, a new approval restores the
+  suborganization with its existing keys and history. The approval must name the
+  suborganization's current recovery key.
+* Documents that the suborganization signed while its approval was withdrawn become valid
+  when it is restored.
+
+### Reason
+Without this, a single mistake, or a thief with a key of the parent's administrator, could
+shut down a suborganization permanently. Naming the recovery key confirms exactly who is
+being restored.
+
+Keeping the documents from that period invalid would mean that honest work has to be signed
+again.
+
+### Consequences
+* A parent that does not trust what a suborganization signed in that period should not
+  restore it.
+
+## 48. Timestamps have at most 9 digits after the decimal point
+
+* **Date:** 2026-12-26
+* **Status:** Accepted
+* **Adds to:** Decision 17
+
+### Decision
+A timestamp with more than 9 digits after the decimal point is rejected, wherever it is
+used.
+
+### Reason
+Without a limit, a timestamp could be enormous. Times are compared in nanoseconds, which
+have 9 digits, so timestamps that differ only in later digits would be treated as equal.
+
 ## Open Questions
 These have not been decided. Each will become a numbered entry when it is.
 
@@ -939,8 +1106,9 @@ These have not been decided. Each will become a numbered entry when it is.
 * Which other account names are reserved?
 * What happens to receipts that a notary issued after its key was compromised?
 * What happens to a suborganization's existing documents when approval is withdrawn? For
-  now, only documents with a receipt from before the withdrawal remain valid.
-* How is a recovery key stored, and how is it replaced?
+  now, only documents with a receipt from before the withdrawal remain valid, unless the
+  suborganization is restored (decision 47).
+* How should people store their recovery keys?
 * How does a node find newer documents that refer to a document it already has?
 * How is support for a new signature algorithm delivered to nodes without a complete
   software upgrade, and how is the new code trusted (decision 15)?

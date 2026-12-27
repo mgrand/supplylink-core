@@ -14,7 +14,7 @@ records do not repeat them.
   key.
 * A **public key** is an object with `algorithm`, such as `ml-dsa-65`, and
   `public_key`, the raw key in unpadded base64url. Except for recovery keys, it may also
-  have a `label` of up to 64 characters.
+  have a `label` of 1 to 64 characters.
 * `previous` is the hash of the organization's previous record. An organization's
   records therefore form a single history that starts with its registration. If two
   administrators make changes at the same time, the first to land in the history chain
@@ -41,15 +41,19 @@ the document is signed with the recovery key.
 Made before the suborganization's registration, which refers to it. Signed by the
 parent's administrator.
 
+If the suborganization is already registered, an approval is accepted only after an earlier
+one was withdrawn. It then restores the suborganization, with its keys and history.
+
 | Field | Required | Value |
 |---|---|---|
 | `organization` | Yes | The suborganization name, such as `east.janesbakery` |
-| `recovery_key` | Yes | Hash of the recovery key that the suborganization will use |
+| `recovery_key` | Yes | Hash of the recovery key that the suborganization will use, or of its current one if it is already registered |
 | `previous` | Yes | The parent organization's previous record |
 
 ## `suborganization_withdrawal`
 
-Withdraws an approval. Signed by the parent's administrator or recovery key.
+Withdraws an approval. Signed by the parent's administrator or recovery key. A new
+`suborganization_approval` can restore the suborganization.
 
 | Field | Required | Value |
 |---|---|---|
@@ -74,6 +78,11 @@ Adds and invalidates key pairs of one identity in a single step. Signed by the
 organization's administrator or recovery key. Afterward, an identity other than an `admin`
 or `schemas@supply-link` must not have more than one active key pair.
 
+A change is rejected if it has no effect. An administrator also cannot retire the last
+active key pair of the organization's `admin` identity without adding another in the same
+change. The recovery key can do that, and an administrator can still declare the last key
+pair compromised.
+
 | Field | Required | Value |
 |---|---|---|
 | `id` | Yes | The identity whose key pairs change |
@@ -84,6 +93,9 @@ or `schemas@supply-link` must not have more than one active key pair.
 
 A retired key pair can later be marked compromised, and the start of a compromise can be
 made earlier. Neither can be reversed, and the start cannot be made later.
+
+Records that took effect stay in effect if the key that signed them is later marked
+compromised.
 
 ## `recovery_key_change`
 
@@ -103,7 +115,7 @@ Issued by a notary.
 | `document` | Yes | Hash of the document that was received |
 | `received` | Yes | When the notary received it |
 | `confirms` | Yes | `registration` if the notary checked the document against all the registration rules, or `time` if it confirms only when the document was received |
-| `previous_receipt` | Except in the notary's first receipt | Hash of the notary's previous receipt, so that it cannot insert a backdated receipt later without being detected |
+| `previous_receipt` | Except in the first receipt of the history chain | Hash of the previous receipt in the history chain, whichever notary issued it, so that a notary cannot insert a backdated receipt later without being detected |
 
 ## The First Notary
 

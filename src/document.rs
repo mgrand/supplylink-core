@@ -200,6 +200,12 @@ impl Document {
             return Err(Error::UnsupportedDocumentVersion(version));
         }
         let (envelope, envelope_end) = read_json_prefix::<Envelope>(bytes)?;
+        // Known fields cannot be repeated, but this also covers the others.
+        if !is_strict_object(&bytes[..envelope_end]) {
+            return Err(Error::MalformedDocument(
+                "the envelope repeats a field name",
+            ));
+        }
         let metadata = Metadata {
             signer: envelope.signer.parse()?,
             timestamp: envelope.timestamp.parse()?,
@@ -529,6 +535,38 @@ mod tests {
         assert_eq!(
             document.verify(&key.public_key()),
             Err(Error::InvalidSignature)
+        );
+    }
+
+    #[test]
+    fn envelope_fields_cannot_be_repeated() {
+        let key = key();
+        let good = envelope(&key);
+        let read = |extra: &str| {
+            let envelope = good.replace('}', &format!(",{extra}}}"));
+            read_with_envelope(&envelope, &key).map(drop)
+        };
+        for extra in [r#""x":1,"X":2"#, r#""x":{"a":1},"y":{"a":1}"#] {
+            assert_eq!(read(extra), Ok(()), "{extra}");
+        }
+        let repeated = Err(Error::MalformedDocument(
+            "the envelope repeats a field name",
+        ));
+        for extra in [
+            r#""x":1,"x":2"#,
+            r#""x":1,"\u0078":1"#,
+            r#""x":[{"a":1,"a":1}]"#,
+        ] {
+            assert_eq!(read(extra), repeated, "{extra}");
+        }
+        for extra in [r#""type":"supply-link""#, r#""signer":"admin@a""#] {
+            assert!(read(extra).is_err(), "{extra}");
+        }
+        // The rules for other versions are not known.
+        let other = good.replace(r#""version":"1.0""#, r#""x":1,"x":2,"version":"9""#);
+        assert_eq!(
+            read_with_envelope(&other, &key).map(drop),
+            Err(Error::UnsupportedDocumentVersion("9".to_owned()))
         );
     }
 

@@ -222,14 +222,21 @@ pub struct Validation {
 }
 
 impl Validation {
-    /// Validates the schema and makes it available to a node. Returns the value for the
-    /// `schema` field of documents that use it.
+    /// Validates the schema, gets a receipt for the result, and makes the schema available
+    /// to a node that is up to date. Returns the value for the `schema` field of documents
+    /// that use it.
     pub fn publish(
         &self,
         schema: &Document,
+        network: &mut Network,
         node: &mut Registry,
     ) -> Result<SchemaReference, Error> {
         let validated = self.validator.validate(schema, node, &at(1))?;
+        // Receipts cannot go back in time.
+        let latest = network.chain.last().unwrap().1.timestamp().clone();
+        let receipt = network.notary.record_time(&validated, &latest).unwrap();
+        let _ = node.apply(&validated, &receipt)?;
+        network.chain.push((validated.clone(), receipt));
         node.add_schema(&validated, schema)?;
         Ok(SchemaReference::Hash(validated.hash()))
     }

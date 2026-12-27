@@ -71,6 +71,8 @@ pub enum Error {
     ApprovalWithdrawn,
     /// The signer or its key is not registered.
     UnknownSigner,
+    /// There is no receipt for the document in the history chain.
+    NoReceipt,
     /// The key was invalidated, and the document is not shown to have existed before then.
     KeyInvalidated(InvalidationReason),
     /// A key, signature or digest has the wrong length for its algorithm.
@@ -110,7 +112,8 @@ impl fmt::Display for Error {
             }
             Self::MalformedTimestamp => write!(
                 f,
-                "malformed timestamp: a date, a time with seconds and a timezone are required"
+                "malformed timestamp. It must look like 2026-12-25T09:30:00.123-05:00, with a time \
+                 zone and at most 9 digits after the decimal point"
             ),
             Self::MalformedPrincipalId => write!(f, "malformed principal ID"),
             Self::WrongKey => write!(f, "the document names a different key"),
@@ -142,6 +145,7 @@ impl fmt::Display for Error {
             Self::NotApproved => write!(f, "the parent organization has not approved this"),
             Self::ApprovalWithdrawn => write!(f, "the parent organization withdrew its approval"),
             Self::UnknownSigner => write!(f, "the signer or its key is not registered"),
+            Self::NoReceipt => write!(f, "there is no receipt for the document"),
             Self::KeyInvalidated(InvalidationReason::Retired) => write!(f, "the key was retired"),
             Self::KeyInvalidated(InvalidationReason::Compromised) => {
                 write!(f, "the key was compromised")

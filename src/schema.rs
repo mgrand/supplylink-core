@@ -339,6 +339,13 @@ impl SchemaSet {
         Ok((schema.name, schema.version))
     }
 
+    /// The hash of the schema document that a `validated_schema` document vouches for, if
+    /// the schema is not built in.
+    pub(crate) fn needs_approval(&self, validated: &ContentHash) -> Option<&ContentHash> {
+        let hash = self.validated.get(validated)?;
+        (!self.schemas[hash].built_in).then_some(hash)
+    }
+
     /// Whether the schema for this value of a document's `schema` field is available.
     pub fn contains(&self, reference: &ContentHash) -> bool {
         self.validated.contains_key(reference) || self.schemas.contains_key(reference)
@@ -819,6 +826,75 @@ mod tests {
             assert!(validate(record_type, many(MAX_LARGE_PATTERNS, names)).is_ok());
             let message = validate(record_type, many(MAX_LARGE_PATTERNS + 1, names)).unwrap_err();
             assert!(message.contains("At most 10 patterns"), "{message}");
+        }
+    }
+
+    #[test]
+    fn mistakes_are_found_in_schemas_for_json_and_bson() {
+        let set = SchemaSet::new();
+        for record_type in [JSON_SCHEMA, BSON_SCHEMA] {
+            let validate = |schema: &str| {
+                let mut data = product_schema();
+                data["schema"] = json(schema);
+                let schema = document(
+                    "admin@a",
+                    record_type,
+                    &built_in_schema(record_type).unwrap(),
+                    DataFormat::Json,
+                    data.to_string().as_bytes(),
+                );
+                set.validate(&schema).map_err(|e| e.to_string())
+            };
+            for (schema, expected) in [
+                (
+                    r#"{"properties":{"code":{"minLength":5,"maxLength":2}}}"#,
+                    r##"at "#/properties/code", "minLength" is 5 but "maxLength" is 2, so no text"##,
+                ),
+                (r#"{"minItems":1,"maxItems":0}"#, "so no array can conform"),
+                (
+                    r#"{"minimum":0.5,"maximum":-1}"#,
+                    "so no number can conform",
+                ),
+                (
+                    r#"{"minimum":9007199254740993,"maximum":9007199254740992}"#,
+                    "so no number can conform",
+                ),
+                // Definitions that nothing uses.
+                (
+                    r#"{"$defs":{"a":{"minItems":2,"maxItems":1}}}"#,
+                    r##"at "#/$defs/a", "minItems" is 2"##,
+                ),
+                (
+                    r##"{"$defs":{"a":{"$ref":"#/$defs/missing"}}}"##,
+                    "which does not exist",
+                ),
+                (
+                    r##"{"$defs":{"a":{"$ref":"#/$defs/b"},"b":{"$ref":"#/$defs/a"}}}"##,
+                    "refers back to itself",
+                ),
+                (
+                    r##"{"$defs":{"a":{"anyOf":[{"items":{"$ref":"#/$defs/a"}},
+                        {"items":{"$ref":"#/$defs/a"}}]}}}"##,
+                    "would multiply",
+                ),
+                (
+                    r##"{"items":{"$defs":{"a":{"$ref":"#/$defs/missing"}}}}"##,
+                    r##""#/items/$defs/a" refers to"##,
+                ),
+            ] {
+                let message = validate(schema).unwrap_err();
+                assert!(message.contains(expected), "{message}");
+            }
+            for schema in [
+                r#"{"minLength":2,"maxLength":2,"minItems":0,"maxItems":0}"#,
+                r#"{"minimum":-1.5,"maximum":-1.5}"#,
+                r#"{"minimum":5}"#,
+                // Fields with these names are not limits.
+                r#"{"properties":{"minimum":{"minimum":5},"maximum":{"maximum":2}}}"#,
+                r##"{"$defs":{"tree":{"items":{"$ref":"#/$defs/tree"}}}}"##,
+            ] {
+                assert!(validate(schema).is_ok(), "{schema}");
+            }
         }
     }
 

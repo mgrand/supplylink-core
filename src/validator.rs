@@ -22,7 +22,8 @@ impl SchemaValidator {
         Self { keys }
     }
 
-    /// Checks a schema document and produces a `validated_schema` document for it.
+    /// Checks a schema document and produces a `validated_schema` document for it. Other
+    /// nodes accept the result only when it has a receipt from a notary.
     ///
     /// The schema must be signed by a registered principal, conform to the schema for
     /// schemas, and be safe to use. If it is a new version of a schema, the previous

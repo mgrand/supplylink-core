@@ -87,7 +87,9 @@ impl CakeSupplyChain {
         let shop = network.join("cornershop", 1);
         let mut registry = network.registry().clone();
         let schema = schema_document("admin@greenfarm", &farm.admin, STEP_SCHEMA);
-        let schema = validation.publish(&schema, &mut registry).unwrap();
+        let schema = validation
+            .publish(&schema, &mut network, &mut registry)
+            .unwrap();
 
         let mut storage = Storage::default();
         let mut steps: Vec<ContentHash> = Vec::new();

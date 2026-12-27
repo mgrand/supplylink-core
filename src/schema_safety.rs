@@ -1,4 +1,5 @@
-//! Checks that a schema cannot be used to exhaust the computer that uses it.
+//! Checks that a schema cannot be used to exhaust the computer that uses it, and that its
+//! limits make sense.
 //!
 //! The time to check data against a schema must grow only in proportion to the size of the
 //! data. A schema can break this in several ways:
@@ -18,13 +19,16 @@
 //! `anyOf` and `$ref`, and to those that apply to a smaller part ("inner"), which come from
 //! `properties`, `additionalProperties` and `items`.
 //!
+//! Definitions are checked even if nothing uses them, because an approval is permanent and
+//! other schemas may be able to use them in the future.
+//!
 //! The error messages are for the authors of schemas. They name the places in the schema
 //! that are involved and say what to change.
 
 use std::collections::HashMap;
 use std::fmt;
 
-use serde_json::Value;
+use serde_json::{Number, Value};
 
 use crate::Error;
 
@@ -62,6 +66,8 @@ struct Node<'a> {
     /// Where the subschema is: the node that contains it, if any, and the path from there.
     parent: Option<usize>,
     path: String,
+    /// Whether this is in `$defs`, so that it must be safe to use on its own.
+    is_definition: bool,
     in_place: Vec<usize>,
     inner: Vec<(Part<'a>, usize)>,
 }
@@ -116,10 +122,11 @@ pub(crate) fn check(schema: &Value) -> Result<(), Error> {
         costs[group] = cost;
     }
     check_recursion(&nodes, &groups, &recursive)?;
-    if costs[groups.of[0]] > MAX_COST {
+    if let Some(node) = (0..nodes.len()).find(|&n| costs[groups.of[n]] > MAX_COST) {
         return Err(invalid(format!(
-            "it is too complex. When every \"$ref\" is replaced by its definition, there are \
-             more than {MAX_COST} parts. Use \"$ref\" to the same definition in fewer places"
+            "{} is too complex. When every \"$ref\" is replaced by its definition, there are \
+             more than {MAX_COST} parts. Use \"$ref\" to the same definition in fewer places",
+            location(&nodes, node)
         )));
     }
     Ok(())
@@ -133,7 +140,7 @@ pub(crate) fn check(schema: &Value) -> Result<(), Error> {
 /// groups contain or lead to recursion.
 fn check_recursion(nodes: &[Node], groups: &Groups, recursive: &[bool]) -> Result<(), Error> {
     // Find the nodes at which data enters a group.
-    let mut is_entry = vec![false; nodes.len()];
+    let mut is_entry: Vec<bool> = nodes.iter().map(|n| n.is_definition).collect();
     is_entry[0] = true;
     for (from, node) in nodes.iter().enumerate() {
         for &(_, to) in &node.inner {
@@ -291,6 +298,7 @@ fn build_graph<'a>(root: &'a Value) -> Result<Vec<Node<'a>>, Error> {
             schema,
             parent,
             path,
+            is_definition: false,
             in_place: vec![],
             inner: vec![],
         }
@@ -344,9 +352,50 @@ fn build_graph<'a>(root: &'a Value) -> Result<Vec<Node<'a>>, Error> {
                 nodes[current].inner.push((part, to));
             }
         }
+        let definitions = schema.get("$defs").and_then(Value::as_object);
+        for (name, subschema) in definitions.into_iter().flatten() {
+            // Only the definitions at the top can be used by `$ref`.
+            let (parent, path) = if current == 0 {
+                (None, format!("#/$defs/{name}"))
+            } else {
+                (Some(current), format!("/$defs/{name}"))
+            };
+            let definition = number(&mut nodes, subschema, parent, path);
+            nodes[definition].is_definition = true;
+        }
+        check_limits(&nodes, current)?;
         current += 1;
     }
     Ok(nodes)
+}
+
+/// Checks that no minimum is larger than its maximum.
+fn check_limits(nodes: &[Node], node: usize) -> Result<(), Error> {
+    for (minimum, maximum, data) in [
+        ("minLength", "maxLength", "text"),
+        ("minItems", "maxItems", "array"),
+        ("minimum", "maximum", "number"),
+    ] {
+        let limit = |keyword| nodes[node].schema.get(keyword).and_then(Value::as_number);
+        if let (Some(low), Some(high)) = (limit(minimum), limit(maximum))
+            && is_larger(low, high)
+        {
+            return Err(invalid(format!(
+                "at {}, \"{minimum}\" is {low} but \"{maximum}\" is {high}, so no {data} can \
+                 conform. Correct one of them",
+                location(nodes, node)
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn is_larger(a: &Number, b: &Number) -> bool {
+    match (a.as_i128(), b.as_i128()) {
+        (Some(a), Some(b)) => a > b,
+        // Rounding cannot reverse the order, so this never finds a problem that is not there.
+        _ => a.as_f64() > b.as_f64(),
+    }
 }
 
 /// Orders nodes so that each comes after all those that it leads to in place.
@@ -633,7 +682,7 @@ mod tests {
         assert_eq!(
             check_text(&chain(60, twice, "{}")),
             Err(invalid(
-                "it is too complex. When every \"$ref\" is replaced by its definition, there \
+                "\"#\" is too complex. When every \"$ref\" is replaced by its definition, there \
                  are more than 10000 parts. Use \"$ref\" to the same definition in fewer \
                  places"
             ))
