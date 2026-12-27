@@ -170,3 +170,14 @@ Software that contains the core library must include the notice for the Public S
 `THIRD_PARTY_NOTICES.md`, which says where to get the list and its license. It must also include
 the notices of the other packages that are compiled into it. Tools such as `cargo-about` can
 collect them.
+
+## Threads With Small Stacks
+Data and schemas can be deeply nested, and checking them needs more stack than some threads
+have. In a measurement, checking the most deeply nested JSON data needed about 530 KB in a
+release build. Debug builds need more, about 2 MB. A thread that runs out of stack crashes the
+whole app, so someone could publish a harmful schema and document to cause this.
+
+Consumers should call the core library from threads with a stack of at least 2 MB in release
+builds, and 4 MB in debug builds. Threads that Rust creates have 2 MB by default. Other threads
+can have much less. On an iPhone, for example, threads other than the main one have 512 KB by
+default, so apps for phones should set the size themselves.

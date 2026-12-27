@@ -63,10 +63,18 @@ const KEYWORDS: [(&str, &[ElementType]); 11] = [
     ("maximum", NUMBERS),
 ];
 
+/// The largest number that the digits of a [`Decimal`] may form, which is 34 digits. This is the
+/// limit of the type `decimal`.
+const MAX_DIGITS: u128 = 10_u128.pow(34) - 1;
+/// The largest exponent that a number may be written with, ignoring its sign. This covers every
+/// `decimal` and `double`, and is far too small for calculations with exponents to overflow.
+const MAX_EXPONENT: i32 = 9_999;
+
 /// A schema for BSON data that is ready for use.
 #[derive(Clone)]
 pub(crate) struct BsonSchema {
     root: Rule,
+    /// These include every definition that a rule refers to.
     definitions: HashMap<String, Rule>,
 }
 
@@ -101,6 +109,9 @@ enum OtherFields {
 }
 
 /// A value in `const` or `enum`.
+///
+/// The functions for this type are recursive. They go only as deep as the schema, which
+/// `serde_json` limits to about 128 levels when it reads a schema document.
 #[derive(Clone)]
 enum Fixed {
     Null,
@@ -127,7 +138,8 @@ enum Number {
 }
 
 /// An exact number, which is `digits * 10^exponent`. Equal numbers have the same form: the
-/// digits do not end with a zero, and zero is positive and has the exponent 0.
+/// digits do not end with a zero, and zero is positive and has the exponent 0. The digits are
+/// at most [`MAX_DIGITS`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Decimal {
     is_negative: bool,
@@ -140,14 +152,19 @@ impl BsonSchema {
     ///
     /// Definitions are checked even if nothing uses them.
     pub(crate) fn new(schema: &Value) -> Result<Self, Error> {
-        let definitions = read_named(schema, "$defs", "#")?;
+        let definitions = read_named(schema, "$defs", "#", schema)?;
         Ok(Self {
-            root: Rule::new(schema, "#")?,
+            root: Rule::new(schema, "#", schema)?,
             definitions,
         })
     }
 
-    /// Checks data that is known to be well formed.
+    /// Checks data that [`strict_bson::check_document`](crate::strict_bson::check_document) has
+    /// already accepted, as is the case for the data of every document.
+    ///
+    /// That check rejects repeated field names, which BSON itself allows. This one relies on it,
+    /// because it counts fields. With a repeated name, it could miss that a required field is
+    /// not there.
     pub(crate) fn check(&self, data: &[u8]) -> Result<(), Error> {
         let data = RawDocument::from_bytes(data).map_err(malformed)?;
         let mut run = Run {
@@ -216,7 +233,7 @@ impl<'a> Run<'a> {
                 if let Err(problem) = rule.check_alone(value, is_quiet) {
                     return Ok(Err(problem));
                 }
-                self.add_inner_tasks(rule, value)
+                Ok(self.add_inner_tasks(rule, value))
             }
             Task::Fields {
                 rule,
@@ -280,11 +297,7 @@ impl<'a> Run<'a> {
     }
 
     /// Adds the tasks that a rule leads to by means of other rules.
-    fn add_inner_tasks(
-        &mut self,
-        rule: &'a Rule,
-        value: RawBsonRef<'a>,
-    ) -> Result<Result<(), Problem>, Error> {
+    fn add_inner_tasks(&mut self, rule: &'a Rule, value: RawBsonRef<'a>) -> Result<(), Problem> {
         match value {
             RawBsonRef::Document(object) if rule.has_field_rules() => {
                 self.tasks.push(Task::Fields {
@@ -303,15 +316,13 @@ impl<'a> Run<'a> {
             _ => {}
         }
         if let Some(name) = &rule.reference {
-            let definition = self.schema.definitions.get(name);
-            let definition = definition
-                .ok_or_else(|| Error::InvalidSchema(format!("{} does not exist", quote(name))))?;
+            let definition = &self.schema.definitions[name];
             self.tasks.push(Task::Check(definition, value));
         }
-        Ok(match &rule.any_of {
+        match &rule.any_of {
             None => Ok(()),
             Some(rules) => self.try_next(value, rules.iter()),
-        })
+        }
     }
 
     /// Tries the next alternative of an `anyOf`.
@@ -366,8 +377,11 @@ impl<'a> Run<'a> {
 }
 
 impl Rule {
-    /// Reads a subschema. The place is where it is in the schema, for error messages.
-    fn new(schema: &Value, place: &str) -> Result<Self, Error> {
+    /// Reads a subschema. The place is where it is in the whole schema, for error messages.
+    ///
+    /// This is recursive. It goes only as deep as the schema, which `serde_json` limits to about
+    /// 128 levels when it reads a schema document.
+    fn new(schema: &Value, place: &str, whole: &Value) -> Result<Self, Error> {
         let types = read_types(schema.get("bsonType"))?;
         if let Some(types) = &types {
             check_keywords(schema, types, place)?;
@@ -383,13 +397,13 @@ impl Rule {
             .map(|values| values.iter().map(|v| fixed("enum", v)).collect())
             .transpose()?;
 
-        let reference = schema.get("$ref").and_then(Value::as_str);
-        let reference = reference.and_then(|r| r.strip_prefix("#/$defs/"));
+        let reference = schema.get("$ref");
+        let reference = reference.map(|r| read_reference(r, place, whole));
         let any_of = schema.get("anyOf").and_then(Value::as_array);
         let any_of = any_of.map(|rules| {
             let rules = rules.iter().enumerate();
             rules
-                .map(|(i, rule)| Self::new(rule, &format!("{place}/anyOf/{i}")))
+                .map(|(i, rule)| Self::new(rule, &format!("{place}/anyOf/{i}"), whole))
                 .collect()
         });
 
@@ -405,7 +419,7 @@ impl Rule {
         let required = required.into_iter().flatten().filter_map(Value::as_str);
         let inner = |keyword: &str| {
             let rule = schema.get(keyword).filter(|rule| rule.is_object());
-            rule.map(|rule| Self::new(rule, &format!("{place}/{keyword}")).map(Box::new))
+            rule.map(|rule| Self::new(rule, &format!("{place}/{keyword}"), whole).map(Box::new))
                 .transpose()
         };
         let other_fields = match inner("additionalProperties")? {
@@ -417,18 +431,18 @@ impl Rule {
         };
         // `$ref` can only use the definitions at the top, but the others must be correct too.
         if place != "#" {
-            read_named(schema, "$defs", place)?;
+            read_named(schema, "$defs", place, whole)?;
         }
         Ok(Self {
             types,
             constant,
             choices,
-            reference: reference.map(str::to_owned),
+            reference: reference.transpose()?,
             any_of: any_of.transpose()?,
             minimum: schema.get("minimum").map(Limit::new).transpose()?,
             maximum: schema.get("maximum").map(Limit::new).transpose()?,
             text: text.transpose()?,
-            properties: read_named(schema, "properties", place)?,
+            properties: read_named(schema, "properties", place, whole)?,
             required: required.map(str::to_owned).collect(),
             other_fields,
             items: inner("items")?,
@@ -532,16 +546,35 @@ impl Rule {
 }
 
 /// Reads the subschemas that a keyword gives names to.
-fn read_named(schema: &Value, keyword: &str, place: &str) -> Result<HashMap<String, Rule>, Error> {
+fn read_named(
+    schema: &Value,
+    keyword: &str,
+    place: &str,
+    whole: &Value,
+) -> Result<HashMap<String, Rule>, Error> {
     let named = schema.get(keyword).and_then(Value::as_object);
     named
         .into_iter()
         .flatten()
         .map(|(name, rule)| {
-            let rule = Rule::new(rule, &format!("{place}/{keyword}/{name}"))?;
+            let rule = Rule::new(rule, &format!("{place}/{keyword}/{name}"), whole)?;
             Ok((name.clone(), rule))
         })
         .collect()
+}
+
+/// Reads the name of the definition that a `$ref` refers to, which must exist.
+fn read_reference(reference: &Value, place: &str, whole: &Value) -> Result<String, Error> {
+    let reference = reference.as_str().unwrap_or_default();
+    let name = reference.strip_prefix("#/$defs/");
+    let exists = |name: &&str| whole.get("$defs").is_some_and(|d| d.get(name).is_some());
+    name.filter(exists).map(str::to_owned).ok_or_else(|| {
+        Error::InvalidSchema(format!(
+            "{} refers to {}, which is not a definition at the top of the schema",
+            quote(place),
+            quote(reference)
+        ))
+    })
 }
 
 fn read_types(types: Option<&Value>) -> Result<Option<Vec<ElementType>>, Error> {
@@ -739,8 +772,6 @@ impl Number {
 
     /// Decodes a `decimal`, which has the binary integer form of an IEEE 754 decimal128.
     fn from_decimal(value: Decimal128) -> Self {
-        /// The largest number that the digits may form.
-        const MAX_DIGITS: u128 = 10_u128.pow(34) - 1;
         const EXPONENT_BIAS: i32 = 6176;
 
         let bits = u128::from_le_bytes(value.bytes());
@@ -806,7 +837,8 @@ impl Decimal {
         Self::new(value < 0, value.unsigned_abs().into(), 0)
     }
 
-    /// Reads a number in the form that JSON uses.
+    /// Reads a number in the form that JSON uses. It may have at most 34 digits, not counting
+    /// zeros at the end, and its exponent is limited too.
     fn parse(text: &str) -> Option<Self> {
         let (is_negative, text) = match text.strip_prefix('-') {
             Some(text) => (true, text),
@@ -820,8 +852,12 @@ impl Decimal {
             digits = digits.checked_add(digit.to_digit(10)?.into())?;
         }
         let exponent: i32 = exponent.parse().ok()?;
+        if !(-MAX_EXPONENT..=MAX_EXPONENT).contains(&exponent) {
+            return None;
+        }
         let exponent = exponent.checked_sub(i32::try_from(fraction.len()).ok()?)?;
-        Some(Self::new(is_negative, digits, exponent))
+        let number = Self::new(is_negative, digits, exponent);
+        (number.digits <= MAX_DIGITS).then_some(number)
     }
 
     /// Compares two numbers without their signs.
@@ -834,7 +870,8 @@ impl Decimal {
         let position = |n: &Self| i64::from(n.digits.ilog10()) + i64::from(n.exponent);
         position(self).cmp(&position(other)).then_with(|| {
             // The first digits are in the same position. Adding zeros to the number that has
-            // fewer digits makes them equally long, which is at most 39 digits.
+            // fewer digits makes them equally long. This cannot overflow, because both have at
+            // most 34 digits and a `u128` can hold any number of 38 digits.
             let length = self.digits.ilog10().max(other.digits.ilog10());
             let extend = |n: &Self| n.digits * 10_u128.pow(length - n.digits.ilog10());
             extend(self).cmp(&extend(other))

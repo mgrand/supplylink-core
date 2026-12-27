@@ -144,6 +144,47 @@ fn large_numbers_are_not_rounded() {
 }
 
 #[test]
+fn numbers_with_the_most_digits_can_be_compared() {
+    let nines = "9".repeat(34);
+    let largest = Decimal::parse(&nines).unwrap();
+    assert_eq!(largest.digits, MAX_DIGITS);
+    for (text, order) in [
+        ("9e33", Ordering::Less),
+        (&nines[1..], Ordering::Less),
+        ("9999999999999999999999999999999998", Ordering::Less),
+        ("99999999999999999999999999999999.99e2", Ordering::Equal),
+        ("1e34", Ordering::Greater),
+    ] {
+        let number = Decimal::parse(text).unwrap();
+        assert_eq!(number.cmp(&largest), order, "{text}");
+        assert_eq!(largest.cmp(&number), order.reverse(), "{text}");
+    }
+    // Zeros at the end do not count.
+    assert!(Decimal::parse(&format!("{nines}000")).is_some());
+    for digits in [35, 38, 39] {
+        assert_eq!(Decimal::parse(&"9".repeat(digits)), None);
+        assert_eq!(
+            Decimal::parse(&format!("3{}1", "0".repeat(digits - 2))),
+            None
+        );
+    }
+}
+
+#[test]
+fn numbers_with_extreme_exponents_are_rejected() {
+    let small = Decimal::parse("10e-9999").unwrap();
+    let large = Decimal::parse("10e9999").unwrap();
+    assert_eq!((small.exponent, large.exponent), (-9998, 10_000));
+    assert!(small < large);
+    for exponent in ["10000", "2147483647", "-2147483648", "2147483648"] {
+        for number in ["10", "0", "0.1", "-1"] {
+            let text = format!("{number}e{exponent}");
+            assert_eq!(Decimal::parse(&text), None, "{text}");
+        }
+    }
+}
+
+#[test]
 fn limits_are_rounded_only_for_doubles() {
     // The `double` nearest to 0.1 is slightly larger than 0.1, and the one nearest to 0.3 is
     // slightly smaller than 0.3.
@@ -388,6 +429,29 @@ fn rules_without_effect_are_mistakes() {
     }
 }
 
+#[test]
+fn missing_definitions_are_found_before_the_schema_is_used() {
+    for (rule, place) in [
+        (r##"{"$ref":"#/$defs/b"}"##, "#"),
+        (
+            r##"{"items":{"$ref":"#/$defs/b"},"$defs":{"a":{}}}"##,
+            "#/items",
+        ),
+        // A definition that nothing uses.
+        (r##"{"$defs":{"a":{"$ref":"#/$defs/b"}}}"##, "#/$defs/a"),
+        // Only definitions at the top can be used.
+        (
+            r##"{"items":{"$ref":"#/$defs/b","$defs":{"b":{}}}}"##,
+            "#/items",
+        ),
+        (r##"{"$ref":"#/items","items":{}}"##, "#"),
+    ] {
+        let error = schema(rule).err().unwrap().to_string();
+        assert!(error.contains(&format!("{place:?} refers to")), "{error}");
+    }
+    assert!(schema(r##"{"$ref":"#/$defs/a","$defs":{"a":{}}}"##).is_ok());
+}
+
 /// Threads on phones can have small stacks.
 #[test]
 fn deeply_nested_data_needs_little_stack() {
@@ -496,15 +560,49 @@ impl Generator {
         Value::Object(fields)
     }
 
-    /// Creates a schema for JSON and the same schema for BSON.
+    /// Creates a schema with definitions for JSON, and the same schema for BSON.
+    ///
+    /// Some of them are not safe or have a rule without effect.
+    fn whole_schemas(&mut self) -> (Value, Value) {
+        let (mut for_json, mut for_bson) = self.schemas(2);
+        let (a, b) = (self.schemas(1), self.schemas(2));
+        for_json["$defs"] = json!({ "a": a.0, "b": b.0 });
+        for_bson["$defs"] = json!({ "a": a.1, "b": b.1 });
+        (for_json, for_bson)
+    }
+
+    /// Creates one or two types for JSON, and the same types for BSON.
+    fn types(&mut self) -> (Value, Value) {
+        let types = [
+            ("null", json!(["null"])),
+            ("boolean", json!(["bool"])),
+            ("string", json!(["string"])),
+            ("array", json!(["array"])),
+            ("object", json!(["object"])),
+            ("number", json!(["int", "long", "double", "decimal"])),
+        ];
+        let (first, second) = (self.pick(&types), self.pick(&types));
+        if first.0 == second.0 {
+            let names = first.1.as_array().unwrap();
+            let single = names.len() == 1;
+            let for_bson = if single { names[0].clone() } else { first.1 };
+            return (first.0.into(), for_bson);
+        }
+        let names = [first.1, second.1];
+        let names = names.iter().flat_map(|names| names.as_array().unwrap());
+        (json!([first.0, second.0]), names.cloned().collect())
+    }
+
+    /// Creates a subschema for JSON, and the same one for BSON.
     fn schemas(&mut self, depth: usize) -> (Value, Value) {
         let (mut for_json, mut for_bson) = (Map::new(), Map::new());
         let mut add = |keyword: &str, json: Value, bson: Value| {
-            for_json.insert(keyword.to_owned(), json);
+            let json_keyword = keyword.replace("bsonType", "type");
+            for_json.insert(json_keyword, json);
             for_bson.insert(keyword.to_owned(), bson);
         };
         for _ in 0..=self.below(2) {
-            let same = match self.below(if depth == 0 { 7 } else { 12 }) {
+            let same = match self.below(if depth == 0 { 9 } else { 15 }) {
                 0 => ("const", self.value(1)),
                 1 => ("enum", json!([self.value(1), self.value(0), self.value(0)])),
                 2 => ("minimum", self.number()),
@@ -512,14 +610,21 @@ impl Generator {
                 4 => ("minLength", json!(self.below(3))),
                 5 => ("maxLength", json!(self.below(3))),
                 6 => ("pattern", json!(self.pick(&["^a", "b$", "^\\w$", "a{2}"]))),
-                7 => ("minItems", json!(self.below(3))),
-                8 => ("required", json!([self.pick(&["a", "b"]), "c"])),
-                9 => {
+                7 => ("$ref", json!(self.pick(&["#/$defs/a", "#/$defs/b"]))),
+                8 => {
+                    let (json, bson) = self.types();
+                    add("bsonType", json, bson);
+                    continue;
+                }
+                9 => ("minItems", json!(self.below(3))),
+                10 => ("maxItems", json!(self.below(3))),
+                11 => ("required", json!([self.pick(&["a", "b"]), "c"])),
+                12 => {
                     let (a, b) = (self.schemas(depth - 1), self.schemas(depth - 1));
                     add("anyOf", json!([a.0, b.0]), json!([a.1, b.1]));
                     continue;
                 }
-                10 => {
+                13 => {
                     let (json, bson) = self.schemas(depth - 1);
                     add("items", json, bson);
                     continue;
@@ -572,13 +677,34 @@ impl Generator {
 
 #[test]
 fn results_are_the_same_as_for_json() {
+    const SCHEMAS: usize = 3_000;
+
     let mut generator = Generator(1);
-    let mut conforming = 0;
-    let mut others = 0;
-    for _ in 0..3_000 {
-        let (for_json, for_bson) = generator.schemas(2);
+    let mut keywords: Vec<&str> = KEYWORDS.iter().map(|(keyword, _)| *keyword).collect();
+    keywords.extend(["bsonType", "const", "enum", "anyOf", "$ref"]);
+    let mut uses = vec![0; keywords.len()];
+    let (mut schemas, mut conforming, mut others) = (0, 0, 0);
+    while schemas < SCHEMAS {
+        let (for_json, for_bson) = generator.whole_schemas();
+        if schema_safety::check(&for_json).is_err() {
+            continue;
+        }
+        let bson_schema = match BsonSchema::new(&for_bson) {
+            Ok(schema) => schema,
+            Err(error) => {
+                // JSON schemas can have rules without effect.
+                let error = error.to_string();
+                let expected = ["has no effect", "that no data can equal"];
+                assert!(expected.iter().any(|e| error.contains(e)), "{error}");
+                continue;
+            }
+        };
+        schemas += 1;
         let json_schema = compile(&for_json).unwrap();
-        let bson_schema = BsonSchema::new(&for_bson).unwrap();
+        let text = for_bson.to_string();
+        for (keyword, uses) in keywords.iter().zip(&mut uses) {
+            *uses += usize::from(text.contains(&format!("{keyword:?}:")));
+        }
         for _ in 0..10 {
             let data = generator.object(3);
             let Bson::Document(bson) = generator.bson(&data) else {
@@ -598,9 +724,12 @@ fn results_are_the_same_as_for_json() {
             }) += 1;
         }
     }
-    // The test is only meaningful if both results are common.
+    // The test is only meaningful if both results and all keywords are common.
     assert!(
         conforming > 3_000 && others > 3_000,
         "{conforming} {others}"
     );
+    for (keyword, uses) in keywords.iter().zip(uses) {
+        assert!(uses > 100, "{keyword} is in only {uses} schemas");
+    }
 }
