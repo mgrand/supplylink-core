@@ -10,9 +10,15 @@ use crate::Error;
 
 /// An ISO 8601 timestamp that keeps its original text.
 ///
-/// The accepted forms are `YYYY-MM-DDThh:mm:ss`, optionally followed by a `.` and any
-/// number of digits, and then a required timezone, which is `Z` or `±hh:mm`. Examples
+/// The accepted forms are `YYYY-MM-DDThh:mm:ss`, optionally followed by a `.` and 1 to
+/// 9 digits, and then a required timezone, which is `Z` or `±hh:mm`. Examples
 /// are `2026-12-25T14:30:00Z` and `2026-12-25T09:30:00.125-05:00`.
+///
+/// Two timestamps are equal (`==`) only if their text is exactly the same, because the
+/// text is part of the signed bytes of a document. Use [`Timestamp::is_same_instant`] to
+/// find out whether they stand for the same moment, and [`Timestamp::unix_nanoseconds`] to
+/// find out which is earlier. There is no `<` or `>`, because they would not agree with
+/// `==`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Timestamp {
     text: String,
@@ -34,8 +40,14 @@ impl Timestamp {
         &self.text
     }
 
-    /// Nanoseconds since the start of 1970 in UTC. Use this to compare timestamps,
-    /// which may have different timezones. Any finer precision is dropped.
+    /// Whether two timestamps stand for the same moment, even if they are written
+    /// differently.
+    pub fn is_same_instant(&self, other: &Self) -> bool {
+        self.unix_nanoseconds() == other.unix_nanoseconds()
+    }
+
+    /// Nanoseconds since the start of 1970 in UTC. Use this to put timestamps in order,
+    /// which may have different timezones.
     pub fn unix_nanoseconds(&self) -> i128 {
         self.instant.unix_timestamp_nanos()
     }
@@ -64,6 +76,10 @@ impl FromStr for Timestamp {
     }
 }
 
+/// The most digits after the decimal point. Times are compared in nanoseconds, so more digits
+/// would be ignored.
+const MAX_FRACTION_DIGITS: usize = 9;
+
 fn has_required_layout(text: &str) -> bool {
     let Some((date_time, rest)) = text.split_at_checked(19) else {
         return false;
@@ -71,7 +87,8 @@ fn has_required_layout(text: &str) -> bool {
     let zone = match rest.strip_prefix('.') {
         Some(fraction) => {
             let zone = fraction.trim_start_matches(|c: char| c.is_ascii_digit());
-            if zone.len() == fraction.len() {
+            let digits = fraction.len() - zone.len();
+            if !(1..=MAX_FRACTION_DIGITS).contains(&digits) {
                 return false;
             }
             zone
@@ -98,12 +115,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn digits_after_the_decimal_point_are_limited() {
+        let parse = |digits: usize, zone: &str| {
+            format!("2026-12-25T09:00:00.{}{zone}", "1".repeat(digits)).parse::<Timestamp>()
+        };
+        for zone in ["Z", "-05:00"] {
+            assert!(parse(1, zone).is_ok());
+            let longest = parse(9, zone).unwrap();
+            assert!(longest.to_string().len() <= 35);
+            assert_eq!(longest.unix_nanoseconds() % 1_000_000_000, 111_111_111);
+            for digits in [0, 10, 1_000_000] {
+                assert_eq!(parse(digits, zone), Err(Error::MalformedTimestamp));
+            }
+        }
+        let message = Error::MalformedTimestamp.to_string();
+        assert!(message.contains("at most 9 digits"), "{message}");
+    }
+
+    #[test]
     fn valid_timestamps_keep_their_text() {
         for text in [
             "2026-12-25T14:30:00Z",
             "2026-12-25T14:30:00+00:00",
             "2026-12-25T14:30:00.5Z",
-            "2026-12-25T09:30:00.123456789012-05:00",
+            "2026-12-25T09:30:00.123456789-05:00",
             "2028-02-29T00:00:00+05:45",
         ] {
             assert_eq!(text.parse::<Timestamp>().unwrap().as_str(), text);
@@ -129,6 +164,10 @@ mod tests {
             "2026-13-01T14:30:00Z",
             "2026-12-25T25:30:00Z",
             "2026-12-25T14:30:00+99:00",
+            "2026-12-25T14:30:00+24:00",
+            "2026-12-25T14:30:00-24:00",
+            "2026-12-25T14:30:00+25:59",
+            "2026-12-25T14:30:00+05:60",
             "2026-12-25T14:30:0é",
         ] {
             assert_eq!(
@@ -147,6 +186,18 @@ mod tests {
             nanoseconds("2026-12-25T14:30:00Z"),
             nanoseconds("2026-12-25T09:30:00-05:00")
         );
+    }
+
+    #[test]
+    fn same_instant_written_differently_is_not_equal() {
+        let parse = |text: &str| text.parse::<Timestamp>().unwrap();
+        let time = parse("2026-12-25T14:30:00Z");
+        for text in ["2026-12-25T09:30:00-05:00", "2026-12-25T14:30:00.0Z"] {
+            assert!(time.is_same_instant(&parse(text)), "{text}");
+            assert_ne!(time, parse(text));
+        }
+        assert_eq!(time, parse("2026-12-25T14:30:00Z"));
+        assert!(!time.is_same_instant(&parse("2026-12-25T14:30:00-05:00")));
     }
 
     #[test]

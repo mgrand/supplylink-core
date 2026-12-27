@@ -1,0 +1,153 @@
+{"type":"supply-link","version":"1.0","timestamp":"2026-12-27T17:01:08.5600221Z","signer":"schemas@supply-link","key":"sha-384:ca1a2b7f653b61f965e7e36bcd779aa3a65ac8aff62c253bb6828569cadcf1c2ae8e0288bdcfff6a78f58d460aa09e1f","record_type":"json_schema","schema":"root","data_format":"JSON"}.{
+  "name": "json_schema",
+  "version": 1,
+  "description": "A schema for documents whose data is JSON. Schemas use a subset of JSON Schema draft 2020-12.",
+  "schema": {
+    "type": "object",
+    "required": [
+      "name",
+      "version",
+      "schema"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "name": {
+        "type": "string",
+        "maxLength": 64,
+        "pattern": "^[a-z][a-z0-9_]*$"
+      },
+      "version": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "schema": {
+        "$ref": "#/$defs/schema"
+      },
+      "previous": {
+        "type": "string",
+        "maxLength": 200,
+        "pattern": "^[a-z0-9-]+:[0-9a-f]+$"
+      },
+      "description": {
+        "type": "string"
+      }
+    },
+    "$defs": {
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "null",
+                  "boolean",
+                  "object",
+                  "array",
+                  "number",
+                  "integer",
+                  "string"
+                ]
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "enum": [
+                    "null",
+                    "boolean",
+                    "object",
+                    "array",
+                    "number",
+                    "integer",
+                    "string"
+                  ]
+                }
+              }
+            ]
+          },
+          "const": {},
+          "enum": {
+            "type": "array",
+            "minItems": 1
+          },
+          "properties": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/$defs/schema"
+            }
+          },
+          "required": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "$ref": "#/$defs/schema"
+              }
+            ]
+          },
+          "items": {
+            "$ref": "#/$defs/schema"
+          },
+          "minItems": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "maxItems": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "minLength": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "maxLength": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "minimum": {
+            "type": "number"
+          },
+          "maximum": {
+            "type": "number"
+          },
+          "pattern": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "anyOf": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "#/$defs/schema"
+            }
+          },
+          "$ref": {
+            "type": "string",
+            "pattern": "^#/\\$defs/[a-z][a-z0-9_]{0,63}$"
+          },
+          "$defs": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/$defs/schema"
+            }
+          }
+        }
+      }
+    }
+  }
+}.ml-dsa-65:Y6w7mzZWwz6ZzzqHBKJeRKDIelcReeiCzrtaVckKJBKKTr7M6FZ-YolTUxcgqbmF-OCdc9Vm58Jo9NXy0hVaeCD85RQV0l2IsBqNV2W5zS4VpLV0nj2JCmdcuvo2qMj2r56WjyktTAfui4LTLC0ZTwYbeQOgJSNoUYUSVPiEAoDe1CrnPoFyIiwMAM-fo8unJwuxuw8QSUKt7MfjV9DZH6JO840vV0TF4JzS0YL2PIaaFOBl0pB4dLeiHNYbsP4aKFm2mMnyTHnh0RACe3HxwxqTOHnW-3lVnSsOTtpYPuwA1FusrmBki-1L6Dyt1o7ETrcT0zhjnEv6h5O7h3Wq_xiCLV0x-CYYK_da2YKNtbwrENJk5dA-pB0H9G6roNSxSToFsrKGJk19-FLw7clNQ42i6Nt__etKS1ikM2NdUXoAIkZAFBkCy8wWaMw_QuDqYGKh-Kc_ywBOqPvBDe_qLtWgoQuxglphffoHKuenh-hvzDjAOH5Lrb28AzpLWPEzuJLeG1QNbJ3gNyKY9cNwtuF344E_d7K_v5rrElOzpgISXQ0SCOTU7lTmtPoPFpkKVBDEWmBRuBs0EG76Q9It1NtolgOoONZ6ngF9asxSwpRCdxwbwxTGedfU9laT4BMCXJ2hB5AGRWcGoKQfb-BB3Rh1zoyy6LUEn26PAxQYpauAVjmVrnZUoxLkdph0EWSuVyvoq5ilp3enN_XxwNJcp7OOWov9wNE6xwXuPeUNY8RdqfQ_I8wdnxuI93GFiMV8Bbg-HFmn4iZE0HWGqASCpXP9FWj0inTXW1gqpXYhGXSJoDxFZUbl5MRoalAj-j1j08NHzxhJjAwT60zeGu2HZuxtX5PqKCqhIpT6gify1YIGQ-CEpMatbqeV26k1cpEoyLETbp-zuI7_gU6bI9mxXu-NMU5wa4a-e7Km685EJ8BmbAXSDpTWzqODkvxdfFuBqcbrx2mRZqGKqNFQQv-FjBxIhORDdJr8x0FQnrTq6AxWI1MDI9x_a6Ry2QTiK2eFbpshbGR-A4ivQx6enOi7UVYIwvhFgBbEPb8-notPkHFd10OcD-5BRhrP_MwqjJc-D-nqBjeQpfWzyv6PkQ7hHPCBNkCFjPrZpwElAEKWm-IVteLjyLSTJ-DW5r0qno82DzPZQLelwnNslhExM8ySsCsySr8W1BWEUPFceml9kFLSN4NQLqpaCcp5E5ox6CPyKaMGaubR7JoR1toTzwu1zxyRKJi46PNT-NaE1yMl6RjxDBgtDpFOBKUa5depb9xlu8SBQSY4ktSndGTTm7GfS2eWg0BFYJUIqafEVg8083uOG64y4kBvWQ9fUmPvRk0tQEfEhgvHeF2TyXPLTzkDp7GMku59zaLHR-19PKBkk-GUsDALxmVscWZFqdTN0zTYE16Wv3BDxMOpKQ_BUFNYOFqQ5EeHbNxvRxHXZjddK8ya_7URDu3pFPAspSxYOK4LaiGq1xGzjRqZAWYNWze5aRhcjJWdF2K9gj40u1ifGpMRoup0-CvqAm2NHfZc1ynkPMXlTKZWzA5OyjLnmCILhUdMsrTajjsuwFZTAPH5F_K9b61n45Ab_jFJh-FzTtMtVMOqDP8ttajzPe7hySnSkjf8QxEgLouqr4et8Yov6pC6IHrcNoLa4XsjY5gWN4Vdw_b7fbmhqS3bABT8di7uuXuZpk081dLs-mKKZN49ScXJ2lJA2ytgvJcSt1YeK1dJfuw6vcZueEGx1QraM9JcPqxvsYLWgDflF2VLEu5U_7MhIBLdjzc_lzm-WdEqqy6tGWyfP5qIY8KXay86pJ9keeZ78aIckBCHzwMBn0eyXmjDr_usxEyZas0uBqH5ivDw05wG4Qj2DCS30MHHGEy058WUoS_3_yV7O60ch82ZVFz0r3xlGtxYqkMW-eWASe0gUyxFgilL3YLO5abn2uSpAnV3IPKVp5tLdowWu4Id8I7RgZI4jPEmSdzlfAlmGsZaS4cFTDK59a_qcOgQq2nrVzRrWL_HfliVQlyeynb53GHBBaxz_D8AYp-nxGHMwuKptVCtLSFOKgshDgJTV1YLMxQVKvTcQlmCecP2mnlpoo0r19GLLKNs1CESijTAmbxIq7OIsad8Frpf_5yU1WjR783Q-uYPORRkTosErZLB9TwveWRR9ZOJgXmeRzfarAHmd9lnP6fJy3yGoczsHQTecUOzfVDDl8BSKmy4oBXf10toWGTL_RLnxTibbrG4F7iinJBAzCyM7vX-c4EaIkBhF0SkulchJ_iWVX0lU78u4m9bpKtdIAmnHP_c86kVK8MQDs7UspGRSUhq0dOALzZ5r8rufPcRTEvdpIK-j00GdiY2eHptqg5ECpF3OGxNySDNCQYkXDVz43amT4TlCSDpF_npAjYDGom4vV-qI6yf6dEOynPLkFA95lt-yGJPPlHH_KZ97chFOCEJvzJNEJcSykh65enyPMsWJEI6avEn2EA9FZLyYx_dmXF8C3r2r-VE5t_x9oS5uci0u3tt2BjFMJkvBKKAh8oiai8dbnGfAkWz_ZZnX8xsIiTvzCSQXD6Qk8buQ9EvZ4XGCLpZZL1r0BKo1r7LjCIooj7Z5YXpgC8Z_ZBPDIsI5hEe8Y7zYkNtx4pQWev2yNTAXH33VDo0D9AKiG4B3ZfFEOFMR5bEOW-3_vWSqR-w3wO5NBH6QLfixnSpw1RT9nmyGML5vZ9ousgv8BhkUPKRap5SEd6scLVEpv2bOy8txj9zzSa3SlT7UZ1a8kCrbSsiV3_MnnbvWqpyKmIbCtrK7iA2fTvs8YM1vUahRAqyl3Q38pEDRA71Ozi0vj9Md2WUJgRXTpnlzbeNmDJpkkKiu_bJNeIFatwn5_W-TVFaz96b64Dl1UQcZc4x34rgTT9YTQS_lOqezC9DAQ1EsKQLwW5BFSrUhuJJZz5rlpmX9E0RI50RkK6tD-1qlnpii9LnJnbCPecZjVTOlpej_V90XAeV99U6WMOflATPHamSfMQi2XxSQwFmXEn9Rk6XwOgLh7HyKB5L08mW_TIYG_8udyV1a0hRz4Hfu5nyuxeqM2_wiI2lIxh_on3JOXmmgH40xs5hPnijdkL5qMJQA4YnBlMUwh-MPRqVPc4EqfqMB3arKgXCTvDXtoMinm5eJBqg0SL7L3ey2G1Ip8nNPQDm5L_ZbT_RsqOm_tyu7IEwtOyFRY3RSuCmXnASCSqnJJQlVJE60FBK0jT4peHfFTRo6t0D-UfGC5QoqvH1bQOvSTNFSna7QFkkTQeATjhIdpeWRf_H-2PtVjsSLB3xq5XUQWZF3SUOqynaQnGn_A-5GMrWOb3J7iRZY4Xh8hMHB6EMyaTyxRez9AIZUirybSy3psFOMoSmPw709UGcEy6RWqGl4HzTG83GUzvvaYagXcO7dYcjPPXtSvQxgcE5TzhhMBimDqwDufOCtd38pD4LMWJVDH01S9HTm01H4TuFwph8BAT1S34ep2Z6GYEKGs1rSSEs6pG9ecSfe32QIRtbtIq0KQZUcovwgjLhuh__WlhAbgmE4qfnvgggz3ZMZ-XNMLU-iCamYlodRiyGkzksgldgnXAfVXAg9Ns3H3A0Np41i_yHOdoNzb72r7j87ZoBGoXgzCPbwrr6DZI7B4u7BUAFn0ygeYKmw_Q-11-qxDT3vsjpckcZ8FzqTKvGtIS3UUk_anUYu5FH_Dll7_YHAedByanGwi-zZWJZFmoMTT1kSax4lrhTC77cqG_kJGJw87R7mkXNKo9V2zmbZ-teYC2wSgyG5rCy3Ut3BCR3zFPXPy2PrWb6LN3tXma8IKwZrp3xzGI20D0qf77RmL4Rp0bTbA1h9ieVzGubdaIOkF3bnicfwfBT1AfXpGMHzbywLXu44XfPQF4-XRzYRQD0KUYVcy3WSDLuUc3DWhpFVYVMM4d7v7vxW5X5dIVut1_BGPNYG7v19bfjuNgzv25t2ynEsO3_lG6Xm_f_12OwWydw7MKUZvRcy1omL9-QPPy4cCxMSvwC3hJQG-b_eZk4RSgxlZaUaTiFkE-Msh2fTOhsh4Tvy6to1q2vp_OvzQRWzsI-18FMFFORV3GfiqTHVDkK4HX3tdoels5cUY4JBECMwFB19nRi30D1MlOYQVBzgJqYttdRYLWr_cy8K41ZN8ievdCdBnJvEWzzD5_OSyQ2IaCgiJVdynFHO1aKBwNv8R7hytWV_lKRtP2lldnJJxBJdEQOnGn8xsmt1MmqryD6Mx4IZ7KUI25eh-V6Ubl1ym9PavJqz164_ZVTLgLVzfFmB9JiVSKd8fVLKnMEHNiTh-UNBGjQzWTfBoJzIpGt-LScdgumP3wyOVtx1-oxk7zM1uH6G0BGfaytzB9FhNLaJY-f0xk2T5mns9gAAAAAAAAAAAAAAAAAAAAAAAAABg0UGR0k
