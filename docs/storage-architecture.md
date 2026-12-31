@@ -1,6 +1,6 @@
 # Storage Architecture
 
-* **Date:** 2026-12-27
+* **Date:** 2026-12-27, last updated 2026-12-30
 * **Status:** Proposal. The direction is agreed (decision 59 in
   [`architecture-decisions.md`](architecture-decisions.md)), but none of it is implemented, and
   the open issues at the end are not settled.
@@ -25,16 +25,20 @@ There are two maps:
 |---|---|---|
 | **Trait** | `HashDocumentMap` | `DocumentIndex` |
 | **Key** | The hash of a document | A type and other parts, such as `("organization", "janesbakery")` |
-| **Value** | The document | The hash of the newest index entry for the key |
-| **Changes** | Documents are only added | The value changes when there is a newer entry |
-| **First version** | A local key-value store | A local key-value store |
-| **Later version** | A distributed hash table based on Kademlia | CouchDB |
+| **Value** | The document | The hashes of the index entries for the key |
+| **Changes** | Documents are only added | Records are only added |
+| **First version** | A local store that uses `redb` | A local store that uses `redb` |
+| **Later version** | A distributed hash table based on Kademlia | Shared by many servers, as described below |
 
 Neither map is trusted. A node checks the hash, signature, schema and rules of everything that it
 gets from them.
 
-The index holds only keys and hashes. That is roughly 200 bytes for each key, compared with
-about 5 KB for a signed entry, so it stays small even with many kinds of key.
+The index has one small record for each entry. The record contains the key, a sequence number and
+the entry's hash, so it needs roughly 200 bytes, compared with about 5 KB for a signed entry. The
+newest entries for a key can be found without reading the older ones.
+
+**To be reviewed:** keeping a record of every change makes the index larger than keeping only the
+newest one for each key. This should be weighed again when there is data from real use.
 
 ## The Document Map
 * The key of a document is its hash, so a document cannot be changed or replaced. Adding the
@@ -52,6 +56,7 @@ An index entry is a signed document with these fields:
 | Field | Value |
 |---|---|
 | `key` | The key in the index |
+| `sequence` | 1 for the first entry for a key, and one more than that of the previous entry for the others |
 | `document` | The hash of the document that the key leads to |
 | `previous` | The hash of the entry that this one replaces. Only the first entry for a key has none |
 
@@ -199,16 +204,162 @@ named party can accept.
 **Known limit:** this proves that someone saw the slip. It does not prove that the right goods
 were in the box. The party that has the goods must check them (decision 30).
 
-## Conflicts and Certainty
-The index is eventually consistent. Two entries can replace the same entry before either is known
-everywhere. Two notaries can also create the first entry for the same organization name.
+## Competing Entries
+Servers do not all receive entries at the same moment. Two entries can therefore replace the same
+entry before either is known everywhere. Two notaries can also create the first entry for the same
+organization name.
 
-* All of the competing entries are kept, and the result is *provisional*.
-* When the result is certain, it is *settled*. One entry wins, and a change that lost must be
-  made again.
-* The decision about when a result is settled is behind its own abstraction, like the
-  registration authority (decision 21). How to make it is an open issue.
-* With one local index, there are no competing entries, so every result is settled immediately.
+All of the competing entries are kept. Each node chooses the winner itself:
+
+| Competing entries | Winner |
+|---|---|
+| The invalidation of a key, and another key change | The invalidation, because that is safer |
+| Others with receipts, such as names and transfers | The one with the earliest receipt |
+| Entries by the same identity without receipts, such as schemas | The one with the latest timestamp |
+| Still equal | The one with the lowest hash |
+
+The choice depends only on the signed contents, and never on the order in which entries arrived.
+Nodes that have the same entries always choose the same winner, and it can change only when an
+entry arrives that they had not seen. A change that lost must be made again.
+
+If a notary's own history splits, the library also reports this as a warning, because the notary
+may be showing different histories to different people.
+
+**Known limit:** if someone accepts a delivery while offline, an abort can get its receipt first.
+The abort then wins, although the other party has the goods. Both can see the conflict, and the
+first party can make a new offer.
+
+### Certainty
+No server can tell when all the others have the same entries. The library therefore does not claim
+that a result is final. It reports the winner, its age, and any competing entries that it knows.
+The application decides how much certainty it needs. Showing a product needs little, and paying
+for a shipment needs more.
+
+### Confirmation by a Notary
+A name that a company has used for months must not be lost to a claim that arrives late. A notary
+can confirm a claim, which is based on the rule that times in a notary's history never go backward:
+
+1. A claim has a receipt with a certain time. Until it is confirmed, it is *pending*.
+2. A notary gets the complete history of every notary until some time after that. No honest
+   notary can then still have an earlier claim that is unknown.
+3. If the claim wins, the notary issues a second receipt that confirms it. A confirmed claim beats
+   every claim that is not confirmed.
+
+This replaces a fixed waiting period. It normally takes minutes, and it waits longer by itself when
+a server cannot be reached. Transfers can be confirmed in the same way.
+
+* Phones only check the confirmation. It does not matter how long they are offline.
+* Notaries run only on servers that are nearly always connected.
+* Every notary signs something regularly, such as every hour, to show that it has nothing new.
+* A notary that disappears would hold up all confirmations, so `admin@notary` can suspend it.
+* **Known limit:** a dishonest notary can hide a receipt. Its history then contradicts itself,
+  which others can detect.
+
+## Storage and Replication Are Separate
+Each operator chooses a database for its own machines, and nobody else needs to know which. How
+nodes exchange entries is the same for all of them.
+
+| | Inside one operator | Between operators, and with phones |
+|---|---|---|
+| **Need** | Storage that is large and reliable enough | Getting the entries that a node wants |
+| **Trust** | The operator trusts its own machines | Nobody is trusted, and everything is checked |
+| **Solution** | An existing database | Our own sync protocol |
+
+Entries are signed and never change, and each node chooses the winners itself. Nodes can therefore
+differ only in which entries they have. This makes our own protocol practical.
+
+### Stores
+
+| Node | Typical size | Store |
+|---|---|---|
+| Phone | Megabytes | `redb` |
+| Business | Gigabytes | Two or three complete copies on separate machines, each with `redb` |
+| Very large business or public server | Terabytes or more | FoundationDB is the first candidate |
+
+* **Most businesses do not need a cluster.** If one machine fails, the other copies carry on. The
+  copies use the same sync as all other nodes, so there is nothing more to administer.
+* **We do not build our own clustering,** because it would be hard to test well enough. Data that
+  does not fit on one machine belongs in an existing database that divides and repairs data itself
+  and does not need a database administrator.
+* FoundationDB is known for its testing with simulated failures, has the Apache License 2.0, and
+  has nearly the same data model as `redb`. It has been tested with up to 100 TB. A larger operator
+  can run several clusters. It needs a trial before we decide.
+* Support for it will be a separate, optional package.
+
+We considered other stores. CouchDB does not run on phones, and could not check our rules.
+Couchbase needs its own servers for sync. Cassandra needs regular expert care. TiKV claims about the
+same size as FoundationDB. ScyllaDB's license limits free use to 10 TB. YugabyteDB is a complete
+SQL database, which is more than we need.
+
+### Sync
+* Each server numbers the entries in the order in which it receives them. A node asks for what is
+  new since a certain number and matches its interests. This is cheap even after months offline.
+* A node remembers a separate number for each server. It asks two or three servers, in case one of
+  them hides something.
+* After being offline, a node first gets the invalidations of keys, then transfers, and then
+  everything else.
+* Servers that hold the same part of the index compare their sets to repair gaps. The `negentropy`
+  package is a candidate for this.
+* The tests simulate lost messages, crashes and long disconnections. After any of these, nodes with
+  the same interests must end up with the same entries.
+
+## Public Index Servers
+The complete index must be available from public servers, but not every one of them has to hold all
+of it. Some will.
+
+* The index is divided into a fixed number of partitions, such as 4,096. The number is hard to
+  change later, because all nodes must agree on it.
+* A hash of the main part of a key decides its partition, such as the UUID of an object or the name
+  of an organization. Everything about one object is therefore in one place, and any node can work
+  out where.
+* The history of a busy notary can be too large for one partition. It is divided into blocks that
+  are in different partitions.
+* Each server publishes a signed list of the partitions that it holds, with its address. The lists
+  are small, so every public server has all of them.
+* An application starts with the addresses of a few servers, and gets the lists from them.
+* Anyone can see from the lists which partitions have too few copies. The goal is at least three
+  different operators for each. Other servers can test whether a server really has what it lists.
+
+Servers can also offer other ways to search, such as by the parties that an entry names or by the
+type of goods. They create these *derived indexes* themselves from the public entries. A server can
+leave something out, but cannot invent anything, because nodes check every result.
+
+## Selective Nodes
+Phones and the servers of businesses store only what is of interest to their owners. There are
+three levels:
+
+| Level | Examples | Forgotten |
+|---|---|---|
+| **Pinned** | Own organization, goods that are owned or in custody, open offers | When the reason ends |
+| **Active** | Trading partners, goods that were recently handed over, things that a person follows | After a time without use |
+| **Predicted** | What is expected to be needed soon | First, when space is short |
+
+* **Prefetching follows links** from what is already of interest, but only one or two steps. When
+  someone offers a shipment, for example, a phone gets everything that is needed to check it: the
+  goods and their parts, the keys of the signers, their notaries and the schemas. A delivery can
+  then be checked without a connection.
+* An **interest policy** decides what is of interest. It is a trait, so that it can be extended with
+  experience. The library has a default version. Applications can replace it or give hints. Things
+  such as location and past purchases are the concern of applications, at least for now.
+* A selective node that does not have something says that it does not store it, and never that it
+  does not exist.
+* However a node learns of something, such as from a QR code, a notification, an advertisement or a
+  derived index, it adds the key to its interests and checks the entries as usual.
+
+### What Must Not Be Forgotten
+Public documents can be fetched again, except that a node must keep:
+* Private keys, and its own documents until several public servers have them. A business with
+  several machines should have such documents on at least two before it reports them as saved.
+* Documents that something else still needs, such as a schema.
+* The newest sequence number and hash that it has seen for each key. These need about 100 bytes.
+  Without them, a server could later present an old entry as the newest.
+
+### Phones of Employees
+A phone has an ordered list of servers, and that of the company can be first. The phone also uses
+public servers when that server cannot be reached or does not have something. It uses them now and
+then as a check too, so that a faulty or compromised company server cannot hide entries unnoticed.
+
+The interests of a business combine those of its sites and staff.
 
 ## Effects on Earlier Decisions
 
@@ -222,14 +373,26 @@ everywhere. Two notaries can also create the first entry for the same organizati
 | 51 (a new Public Suffix List takes effect at a point in the chain) | Needs a new rule, such as a time |
 
 ## Order of Work
-1. The `HashDocumentMap` and `DocumentIndex` traits, with local versions.
+1. The `HashDocumentMap` and `DocumentIndex` traits, with versions that use `redb`. The traits
+   allow for competing entries, selective storage and numbered changes from the start, because these
+   are hard to add later. `redb` needs Rust 1.90, so the oldest supported version goes up from 1.89.
 2. Index entries and the rule for the same identity, starting with schemas.
 3. Organizations, accounts and notaries. This removes the single chain, and changes the receipt
    and registration records and the README.
-4. Custody and ownership, after the documents for goods have been designed.
+4. Sync between nodes, and the interest policy.
+5. Custody and ownership, after the documents for goods have been designed.
+6. Public servers with partitions, and a trial of FoundationDB.
 
 ## Open Issues
-* When is a result certain enough to be settled?
+* What do notaries need from the store and from replication, and does anything else need it too? A
+  notary that runs on several machines must still have a single history.
+* Who makes sure that every partition is held by enough public servers? Gaps are visible, but nobody
+  has to fill them.
+* How do buyers and sellers advertise and find each other, how are types of goods described, and how
+  is spam limited?
+* How do nodes send notifications to each other, including to phones that are offline?
+* Two people who make different entries without receipts can compete, such as when anyone may make a
+  statement about an object. A false timestamp would then help. Which rule should decide?
 * How will creating an organization cost money, to limit what bad actors can do?
 * Which documents describe goods, which kinds of statement are there, and what is the rule for
   each?
@@ -241,8 +404,9 @@ everywhere. Two notaries can also create the first entry for the same organizati
   offer a transfer.
 * Where anyone may make a statement about an object, how can people find the useful statements
   among many false ones?
-* An old index entry is still correctly signed. How does a node that has seen nothing newer find
-  out that an index server hides newer entries, such as one that invalidates a key?
+* An old index entry is still correctly signed. Asking several servers helps a node to notice that
+  one of them hides newer entries, such as one that invalidates a key. Is that enough for a node that
+  has seen nothing newer itself?
 * What decides the order of two events in the histories of different notaries when the times are
   equal or nearly equal?
 * Can a history be summarized, so that nodes do not have to read a very long one from the start?

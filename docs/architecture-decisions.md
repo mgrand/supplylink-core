@@ -1388,6 +1388,12 @@ Everything else works as it does for JSON.
   tree of documents.
 * Each kind of key has its own rule about who may replace an entry. For goods, the rule depends
   on custody and ownership.
+* Every entry is kept. If two entries compete, each node chooses the same winner from their signed
+  contents. The library does not claim that a result is final. A notary can confirm one.
+* How a node stores entries is separate from how nodes exchange them. We write the sync protocol
+  ourselves, but no clustering. The first store uses `redb`.
+* Phones and most businesses store only what is of interest to them. The public servers together
+  hold the complete index, divided into partitions.
 
 [`storage-architecture.md`](storage-architecture.md) describes the design, its effects on other
 decisions and the open issues.
@@ -1396,6 +1402,10 @@ decisions and the open issues.
 Every node must read the whole chain today, which is too much for a phone. With separate
 histories, a node reads only what it needs. The index also gives goods a history that does not
 depend on notaries.
+
+We first planned to use CouchDB for the index. It does not run on phones, which was the main reason
+to choose it, and it could not check our rules. Because entries never change, our own sync is simple
+enough to write and test.
 
 ## Open Questions
 These have not been decided. Each will become a numbered entry when it is.
