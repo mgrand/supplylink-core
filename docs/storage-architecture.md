@@ -1,7 +1,7 @@
 # Storage Architecture
 
 * **Date:** 2026-12-27, last updated 2026-12-30
-* **Status:** Proposal. The direction is agreed (decision 59 in
+* **Status:** Proposal. The direction is agreed (decisions 59 and 60 in
   [`architecture-decisions.md`](architecture-decisions.md)), but none of it is implemented, and
   the open issues at the end are not settled.
 
@@ -91,7 +91,7 @@ so a notary cannot change their order.
 
 | Key | Leads to | Who may replace an entry |
 |---|---|---|
-| `("notary", identity)` | The notary's newest receipt | The same notary |
+| `("notary", identity)` | The notary's newest batch of receipts | The same notary |
 | `("organization", name)` | The newest receipt for one of its records | Any notary that the organization lists |
 | `("account", identity, "keys")` | The newest receipt for one of its key records | Any notary that the organization lists |
 | `("account", identity, "contact")` | The newest contact information | The same identity |
@@ -250,10 +250,110 @@ a server cannot be reached. Transfers can be confirmed in the same way.
 
 * Phones only check the confirmation. It does not matter how long they are offline.
 * Notaries run only on servers that are nearly always connected.
+* Confirmations are issued only when someone asks for one.
 * Every notary signs something regularly, such as every hour, to show that it has nothing new.
 * A notary that disappears would hold up all confirmations, so `admin@notary` can suspend it.
 * **Known limit:** a dishonest notary can hide a receipt. Its history then contradicts itself,
   which others can detect.
+
+## Notaries
+A notary creates a history that must never split. This needs more than other nodes need.
+
+### Several Machines
+Several machines can work as one notary, so that it is available and fast enough. They share an
+identity, but each has its own key. A notary can also have only one machine.
+
+* Every machine can check documents at the same time as the others. The machines must agree only on
+  the order of the results.
+* A receipt is given out only after its place in the order has been saved.
+* If a machine cannot reach most of the others, it stops issuing receipts. This is better than
+  splitting the history.
+
+### Batches
+One entry in a notary's history covers a batch of receipts, such as all those from a tenth of a
+second. Every entry contains the hash of the one before, so they can only be signed one after the
+other. In a measurement, signing one document took about 0.76 ms, which would limit a notary without
+batches to about 1,300 receipts per second.
+
+Receipts for different organizations do not wait for each other, except that they go into the same
+batches.
+
+### Agreeing on the Order
+The operation that needs agreement is: *add this entry if the previous one is still the newest*. It
+has its own trait, because ordinary nodes do not need it.
+
+* On one machine, `redb` can provide it.
+* On several machines, we will try FoundationDB. It rejects a transaction if something that the
+  transaction read has changed, so only one of two competing entries is added. It continues when
+  machines fail, as long as most of its coordinators are available.
+
+We do not write a consensus algorithm ourselves.
+
+### Protection Against Compromised Machines
+FoundationDB protects against machines that fail, but not against machines that lie. A batch is
+therefore valid only if more than two thirds of the notary's machines approve it:
+
+| Machines | Approvals needed | Compromised machines that cannot split the history, even together |
+|---|---|---|
+| 1 | 1 | 0 |
+| 4 | 3 | 1 |
+| 7 | 5 | 2 |
+
+* Each machine keeps its own record of what it approved, outside the shared database. It never
+  approves two different batches with the same number.
+* Each approval is a separate signed document that contains the hash of the batch. The document
+  format, which has one signature, does not have to change.
+* A receipt counts only if it is in a batch that has enough approvals. Anyone can check this
+  without trusting the notary's database.
+* A notary publishes how many machines it has and how many approvals it needs, so that customers can
+  choose.
+* **Known limit:** compromised machines can stop a notary from working. They cannot falsify its
+  history unless there are too many of them.
+
+If the key of a machine is compromised, it is invalidated. A branch of the history that depends on
+its approval loses, and the other machines issue the honest receipts again that it signed after the
+compromise began.
+
+### Recording Each Other's Batches
+Each notary regularly records the hash of the newest batch of some other notaries in its own
+history. It is enough if a few others record a notary's batches. They should belong to different
+operators.
+
+If a notary is compromised as a whole, `admin@notary` suspends it. What other notaries had recorded
+before the compromise stays valid, and other notaries issue the rest again. Changing older history
+without being noticed would require compromising several independent notaries.
+
+### Comparison With a Blockchain
+Batches are similar to blocks. They are linked by hashes, and known participants approve them. The
+difference is that a blockchain has one order for everything, which all participants must process.
+Here there are many separate histories.
+
+All notaries could instead run one shared chain, which would settle competing claims without
+confirmations. We decided against this. Every receipt would need agreement between companies, and
+it would bring back the single chain.
+
+### Payment
+Notaries provide a service that has to be paid for. The economic model is not designed yet. Payment
+is not part of receipts, so that the model can change. Two principles are decided:
+
+* Checking receipts and confirmations is always free.
+* Payment never delays the invalidation of a stolen key, because this protects everyone who relies
+  on the key.
+
+### Optional: Freshness Statements
+A notary could sign that a certain entry was the newest one for a key at a certain time. A server
+that hides newer entries could not show a recent statement, and people could check a key without a
+connection. This would be useful, but it is not part of the essential design.
+
+## Nodes That Create Entries
+These rules apply to every node that signs entries, and not only to notaries:
+
+1. It adds an entry only if the previous one is still the newest that it knows, in one step that
+   cannot be interrupted.
+2. It saves an entry safely before giving it to anyone.
+3. After restoring a backup, it first gets its own newest entries from several servers. Otherwise
+   it would continue from an old entry and split its history.
+4. It sends new entries to several public servers promptly.
 
 ## Storage and Replication Are Separate
 Each operator chooses a database for its own machines, and nobody else needs to know which. How
@@ -365,7 +465,8 @@ The interests of a business combine those of its sites and staff.
 
 | Decision | Effect |
 |---|---|
-| 20 (notaries) | Unchanged, except that organizations list their notaries |
+| 18 (one active key for each identity) | Notaries can have several active keys, one for each machine |
+| 20 (notaries) | Organizations list their notaries, and a notary can have several machines |
 | 22, 47 and 49 (suborganizations) | A suborganization has its own tree, and the approval is in its parent's tree. The rules must be stated for two trees |
 | 23 (one chain decides conflicts) | Replaced |
 | 37 (order when times are equal) | Still works within one history, but not between notaries |
@@ -381,11 +482,18 @@ The interests of a business combine those of its sites and staff.
    and registration records and the README.
 4. Sync between nodes, and the interest policy.
 5. Custody and ownership, after the documents for goods have been designed.
-6. Public servers with partitions, and a trial of FoundationDB.
+6. Public servers with partitions.
+7. Notaries with several machines, and a trial of FoundationDB. Until then, there is one notary with
+   one machine.
 
 ## Open Issues
-* What do notaries need from the store and from replication, and does anything else need it too? A
-  notary that runs on several machines must still have a single history.
+* What is the economic model, and how are notaries paid?
+* To confirm claims, a notary needs the histories of all the others, which grow with the whole
+  network. Should each notary have one history for claims that can compete, and another for simple
+  evidence of time? Only the first would then be needed.
+* How many other notaries must record a notary's batches, who chooses them, and how often do they do
+  it?
+* How does a notary change its machines or the number of approvals without a gap or a split?
 * Who makes sure that every partition is held by enough public servers? Gaps are visible, but nobody
   has to fill them.
 * How do buyers and sellers advertise and find each other, how are types of goods described, and how

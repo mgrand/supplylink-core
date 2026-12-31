@@ -1407,6 +1407,29 @@ We first planned to use CouchDB for the index. It does not run on phones, which 
 to choose it, and it could not check our rules. Because entries never change, our own sync is simple
 enough to write and test.
 
+## 60. Several machines can work as one notary
+
+* **Date:** 2026-12-30
+* **Status:** Accepted as a direction, but not implemented
+* **Will change:** Decisions 18 and 20
+
+### Decision
+* Several machines can share the identity of a notary, but each has its own key. A notary with only
+  one machine is also allowed.
+* An entry in a notary's history covers a batch of receipts.
+* A batch is valid only if more than two thirds of the notary's machines approve it. The notary
+  publishes the number of its machines and of the approvals that it needs.
+* We will try FoundationDB for agreeing on the order. We do not write a consensus algorithm.
+* Notaries record each other's batches. A few others are enough for each notary.
+* Checking receipts is always free, and payment never delays the invalidation of a stolen key.
+
+[`storage-architecture.md`](storage-architecture.md) describes the design.
+
+### Reason
+A notary must be available and fast enough, but its history must never split. FoundationDB protects
+against machines that fail. The approvals protect against compromised machines that work together,
+as long as they are fewer than a third.
+
 ## Open Questions
 These have not been decided. Each will become a numbered entry when it is.
 
