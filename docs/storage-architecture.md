@@ -1,7 +1,7 @@
 # Storage Architecture
 
 * **Date:** 2026-12-27, last updated 2027-01-01
-* **Status:** Proposal. The direction is agreed (decisions 59 to 62 in
+* **Status:** Proposal. The direction is agreed (decisions 59 to 64 in
   [`architecture-decisions.md`](architecture-decisions.md)), but none of it is implemented, and
   the open issues at the end are not settled.
 
@@ -606,7 +606,8 @@ the design and the steps below.
 * How do nodes send notifications to each other, including to phones that are offline?
 * Two people who make different entries without receipts can compete, such as when anyone may make a
   statement about an object. A false timestamp would then help. Which rule should decide?
-* What happens to the suborganizations of an organization that leaves?
+* What happens to the suborganizations of an organization that leaves? The first release does not
+  support suborganizations (decision 64).
 * How are identifiers written, so that everyone finds the same ones? A model can be written as
   `KM 100` or `KM-100`.
 * How will creating an organization cost money, to limit what bad actors can do?

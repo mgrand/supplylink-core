@@ -1478,18 +1478,54 @@ documents, so trust comes from physical possession.
 Supply-link tracks information on behalf of businesses. What a business leaves unfinished is its own
 concern. The keys are retired and not declared compromised, so that its old signatures stay valid.
 
-**Known limit:** a thief who has the recovery key can separate the organization for good.
+**Known limit:** a thief who has the recovery key can separate the organization for good. This is
+accepted, because the fewest people have access to this key.
+
+## 63. Terms for names and identifiers
+
+* **Date:** 2027-01-01
+* **Status:** Accepted
+
+### Decision
+
+| Term | Meaning | Must be unique |
+|---|---|---|
+| **Business name** | What people call a business outside of supply-link | No |
+| **Display name** | The name that supply-link shows to users | No |
+| **ID**, or **supply-link ID** | Identifies a business inside supply-link, such as `janesbakery` | Yes |
+| **Account ID** | Identifies one account of a business, such as `orders@janesbakery`. It contains the ID of the business | Yes |
+
+### Reason
+Several businesses can have the same name. Nodes use IDs to find keys, so each ID must belong to
+only one business.
+
+### Consequences
+* Earlier decisions call the ID of a business its *organization name*, and use *ID* for what is now
+  called an account ID. Their meaning does not change.
+
+## 64. The first release does not support suborganizations
+
+* **Date:** 2027-01-01
+* **Status:** Accepted, but not implemented
+* **Postpones:** Decisions 22, 47 and 49, and the suborganizations of `notary` in decision 20
+
+### Decision
+The first release does not support suborganizations. What happens to them when their parent
+organization leaves supply-link is decided later. We expect to require that each one is first
+separated too, made a top-level organization, or transferred to another parent organization.
+
+### Consequences
+* The library already supports suborganizations. This must be turned off before the first release.
+* Nodes with the first release will reject records about suborganizations, so they must be upgraded
+  before suborganizations can be used. Decision 20 wanted to avoid this for notaries.
 
 ## Open Questions
 These have not been decided. Each will become a numbered entry when it is.
 
-* How are businesses with the same name told apart? Names of businesses are not necessarily unique,
-  and the library will not enforce that they are. The place can help, such as Joan's Bakery in New
-  York City and in Sydney, or the type of business, such as Acme Exterminating and Acme Plumbing
-  Supply. The organization name in an ID, such as `janesbakery` in `orders@janesbakery`, is
-  different: the library now accepts each one only once, because it is used to find keys. Should
-  that change?
-* What happens when an organization name is already registered and someone else
+* How does an application help people to tell businesses with the same display name apart? The place
+  can help, such as Joan's Bakery in New York City and in Sydney, or the type of business, such as
+  Acme Exterminating and Acme Plumbing Supply.
+* What happens when the ID of an organization is already registered and someone else
   presents evidence, such as ownership of the matching DNS domain?
 * Who checks evidence, how is the result recorded, and does it expire?
 * What may an administrator do, and what control does an organization keep over its
@@ -1542,6 +1578,7 @@ All of these must be done before the core library is released for the first time
   not change after the release until the history chain records which version applies
   (decision 51).
 * Settle how nodes with different versions of Unicode agree about data (decision 57).
+* Turn off the support for suborganizations (decision 64).
 * Run the release check, `cargo test -- --ignored`. It fails until all three hashes are
   filled in and the built-in schemas are signed with the real key.
 

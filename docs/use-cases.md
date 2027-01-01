@@ -3,7 +3,7 @@
 * **Date:** 2027-01-01
 * **Status:** Draft. It applies the planned design in
   [`storage-architecture.md`](storage-architecture.md) to real situations, to find out what is
-  missing. What is decided is in decisions 61 and 62 in
+  missing. What is decided is in decisions 61 to 64 in
   [`architecture-decisions.md`](architecture-decisions.md). The documents for goods do not exist
   yet.
 
@@ -51,23 +51,22 @@ Those in bold are described in full.
 | Step | What happens | Documents |
 |---|---|---|
 | 1 | Jane installs an application. It already contains the first schemas and knows some public servers | |
-| 2 | She chooses the name `janesbakery`. The application finds no entry for it in the index | |
+| 2 | She chooses the ID `janesbakery` and the display name "Jane's Bakery". The application finds no entry for it in the index | |
 | 3 | The application creates a recovery key and an administrator key. Jane stores the recovery key away from the phone | |
 | 4 | She chooses a notary, and the application signs the registration with the recovery key | `organization_registration` |
-| 5 | The notary checks the registration, and adds the name to the index | Receipt, index entry |
-| 6 | The notary confirms the name after checking the histories of the other notaries | Second receipt, index entry |
+| 5 | The notary checks the registration, and adds the ID to the index | Receipt, index entry |
+| 6 | The notary confirms the ID after checking the histories of the other notaries | Second receipt, index entry |
 | 7 | Jane adds an identity for daily work, `orders@janesbakery` | `account_registration`, receipt, index entry |
-| 8 | She publishes an address and telephone number | Contact information, index entry |
+| 8 | She publishes her display name, address and telephone number | Contact information, index entry |
 
 **What works:** every step except the contact information has a record type already.
 
 **Problems:**
-* Names of businesses are not unique, and the library does not enforce that they are. There may be
-  several bakeries called Jane's Bakery. People need the place or type of business to tell them
-  apart. (P1)
-* The name in an ID, such as `orders@janesbakery`, can now be registered only once. Someone else
-  could be the first to take the name of a well-known bakery. (P1)
-* The name is pending between steps 5 and 6. Labels that are printed in that time could show a name
+* Several businesses can have the same display name, such as Jane's Bakery. Only the ID
+  `janesbakery` is unique. People need the place or type of business to tell them apart. (P1)
+* Nothing shows that Jane is entitled to the ID. Someone else could be the first to take the ID that
+  people expect from a well-known bakery. (P1)
+* The ID is pending between steps 5 and 6. Labels that are printed in that time could show an ID
   that she then loses. The application should wait.
 * Jane has to pay the notary before she has an identity in supply-link. (P2)
 * Many people will leave the recovery key on the phone. One theft then takes everything. The
@@ -465,7 +464,7 @@ only first ideas.
 
 | | Problem | Use cases | Status | Answer |
 |---|---|---|---|---|
-| P1 | Businesses can have the same name | A1 | Open | The place or type of business helps in some cases |
+| P1 | Display names are not unique, and nothing shows who is entitled to an ID | A1 | Partly decided | IDs are unique (decision 63). The place or type of business helps to tell display names apart |
 | P2 | A new business must pay before it has an identity | A1 | Open | Part of the economic model |
 | P3 | A business could not leave | A2 | Decided | A separation record (decision 62) |
 | P4 | Nobody can act for a business that disappeared | A3 | Decided | Not the concern of supply-link |
