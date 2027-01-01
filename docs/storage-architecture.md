@@ -606,8 +606,8 @@ the design and the steps below.
 * How do nodes send notifications to each other, including to phones that are offline?
 * Two people who make different entries without receipts can compete, such as when anyone may make a
   statement about an object. A false timestamp would then help. Which rule should decide?
-* What happens to the suborganizations of an organization that leaves? The first release does not
-  support suborganizations (decision 64).
+* What happens to the suborganizations of an organization that leaves? The first release supports
+  only two kinds of them (decision 64).
 * How are identifiers written, so that everyone finds the same ones? A model can be written as
   `KM 100` or `KM-100`.
 * How will creating an organization cost money, to limit what bad actors can do?
