@@ -525,7 +525,7 @@ approval replaces an earlier one.
 ## 23. The history chain decides between conflicting records
 
 * **Date:** 2026-12-25
-* **Status:** Accepted
+* **Status:** Accepted. Decision 59 will replace it once that is implemented
 
 ### Decision
 * All of an organization's records form one history. Each record after the first refers
@@ -1163,7 +1163,7 @@ later status of its author's key does not matter.
 ## 51. A new Public Suffix List takes effect at a point in the history chain
 
 * **Date:** 2026-12-26
-* **Status:** Accepted, but not implemented
+* **Status:** Accepted, but not implemented. Decision 59 means that it needs a new rule
 * **Adds to:** Decisions 7 and 8
 
 ### Decision
@@ -1374,6 +1374,62 @@ Everything else works as it does for JSON.
   cannot have more than 15 digits (decision 53). A new version of `bson_schema` could add these.
 * Rule 6 does not apply to schemas for JSON.
 
+## 59. Documents are stored by hash and found through an index
+
+* **Date:** 2026-12-27
+* **Status:** Accepted as a direction, but not implemented
+* **Will replace:** Decision 23
+
+### Decision
+* Documents are stored in a map with their hash as the key. Not every document has to be in it.
+* An index leads from a key, such as the name of an organization, to its newest signed entry.
+  Each entry refers to the one that it replaces.
+* There is no longer one history chain for everything. Each key has its own history, which is a
+  tree of documents.
+* Each kind of key has its own rule about who may replace an entry. For goods, the rule depends
+  on custody and ownership.
+* Every entry is kept. If two entries compete, each node chooses the same winner from their signed
+  contents. The library does not claim that a result is final. A notary can confirm one.
+* How a node stores entries is separate from how nodes exchange them. We write the sync protocol
+  ourselves, but no clustering. The first store uses `redb`.
+* Phones and most businesses store only what is of interest to them. The public servers together
+  hold the complete index, divided into partitions.
+
+[`storage-architecture.md`](storage-architecture.md) describes the design, its effects on other
+decisions and the open issues.
+
+### Reason
+Every node must read the whole chain today, which is too much for a phone. With separate
+histories, a node reads only what it needs. The index also gives goods a history that does not
+depend on notaries.
+
+We first planned to use CouchDB for the index. It does not run on phones, which was the main reason
+to choose it, and it could not check our rules. Because entries never change, our own sync is simple
+enough to write and test.
+
+## 60. Several machines can work as one notary
+
+* **Date:** 2026-12-30
+* **Status:** Accepted as a direction, but not implemented
+* **Will change:** Decisions 18 and 20
+
+### Decision
+* Several machines can share the identity of a notary, but each has its own key. A notary with only
+  one machine is also allowed.
+* An entry in a notary's history covers a batch of receipts.
+* A batch is valid only if more than two thirds of the notary's machines approve it. The notary
+  publishes the number of its machines and of the approvals that it needs.
+* We will try FoundationDB for agreeing on the order. We do not write a consensus algorithm.
+* Notaries record each other's batches. A few others are enough for each notary.
+* Checking receipts is always free, and payment never delays the invalidation of a stolen key.
+
+[`storage-architecture.md`](storage-architecture.md) describes the design.
+
+### Reason
+A notary must be available and fast enough, but its history must never split. FoundationDB protects
+against machines that fail. The approvals protect against compromised machines that work together,
+as long as they are fewer than a third.
+
 ## Open Questions
 These have not been decided. Each will become a numbered entry when it is.
 
@@ -1436,13 +1492,11 @@ All of these must be done before the core library is released for the first time
 ## To Do
 These tasks have no planned date, except where a place in the order is given.
 
-* The next task: replace the design of the history chain
-  with a hash table. Today every node must read the whole chain and keep what it learns in
-  memory. In a measurement, 1 million receipts needed about 5 GB of downloads and 105 MB of
-  memory, which is too much for a phone. The new design must still settle which of two
-  registrations came first, and whether a document existed before a key was compromised. Both
-  depend on the order of the chain today (decisions 20 to 23). Update "How the History Chain
-  Works" in `README.md` too.
+* The next task: write a set of use cases, and find out what problems there are in applying the
+  library to them. This comes before implementing decisions 59 and 60.
+* Then replace the single history chain with the design in
+  [`storage-architecture.md`](storage-architecture.md) (decision 59), in the order of work given
+  there. Update "How the History Chain Works" in `README.md` too.
 * Remove the built-in registration of the `notary` organization (decision 21) once the
   necessary registrations have been signed and the registration authority can get its
   starting point from elsewhere.

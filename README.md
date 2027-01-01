@@ -92,6 +92,8 @@ scores and Merkle trees.
 To learn more, see:
 * [`docs/architecture-decisions.md`](docs/architecture-decisions.md) for the design and the
   reasons for it.
+* [`docs/storage-architecture.md`](docs/storage-architecture.md) for the planned way to store and
+  find documents, which will replace the single history chain.
 * [`docs/registration-records.md`](docs/registration-records.md) for the registration
   records.
 * [`docs/consumer-guidance.md`](docs/consumer-guidance.md) for advice to authors of software

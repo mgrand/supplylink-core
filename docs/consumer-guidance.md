@@ -181,3 +181,16 @@ Consumers should call the core library from threads with a stack of at least 2 M
 builds, and 4 MB in debug builds. Threads that Rust creates have 2 MB by default. Other threads
 can have much less. On an iPhone, for example, threads other than the main one have 512 KB by
 default, so apps for phones should set the size themselves.
+
+## Servers See What a Node Is Interested In
+This applies once nodes can fetch selected entries from servers (see
+[`storage-architecture.md`](storage-architecture.md)). Documents in supply-link are public, but
+what a node asks for is not. A server that sees these requests can learn who its users do business
+with, or plan to.
+
+Consumers should tell people about this, and let them choose their servers. The phones of a company
+can sync mainly through its own server, so that public servers see only the interests of the whole
+company.
+
+Consumers should also show when a node last received new entries. A node that has been offline may
+not know that a key was invalidated.
