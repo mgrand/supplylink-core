@@ -1,7 +1,7 @@
 # Storage Architecture
 
 * **Date:** 2026-12-27, last updated 2027-01-01
-* **Status:** Proposal. The direction is agreed (decisions 59 and 60 in
+* **Status:** Proposal. The direction is agreed (decisions 59 to 62 in
   [`architecture-decisions.md`](architecture-decisions.md)), but none of it is implemented, and
   the open issues at the end are not settled.
 
@@ -45,23 +45,25 @@ Nobody has to know the hash of a document in advance. The two maps are used in d
 
 | | Index | Document map |
 |---|---|---|
-| **A node looks up** | A key, such as `("item", UUID, kind)` | The hash of a document |
-| **The place is decided by** | A hash of the main part of the key, such as the UUID | The hash of the document itself |
-| **The node knows it because** | It has the UUID or name, and calculates the hash | The index or another document contains it |
+| **A node looks up** | A key, such as `("organization", "janesbakery")` | The hash of a document |
+| **The place is decided by** | A hash of the main part of the key, such as the name | The hash of the document itself |
+| **The node knows it because** | It has the name or the identifier, and calculates the hash | The index or another document contains it |
 
-For example, this happens when a phone scans the label on a box:
+For example, this happens when a phone scans the type plate of a mixer:
 
-1. The label contains the UUID of the object.
-2. The phone calculates the hash of the UUID, which gives the number of a partition of the index.
+1. The type plate contains an identifier: the manufacturer, the model and the serial number.
+2. The phone calculates the hash of the identifier, which gives the number of a partition.
 3. The phone has the lists of what each server holds (see "Public Index Servers"). It asks a server
-   that holds this partition for the entries about the UUID.
-4. The answer contains the hash of the newest entry.
-5. The phone gets this entry from the document map. The entry contains the hashes of the document
-   that it leads to and of the previous entry.
-6. The phone follows these hashes to whatever else it needs.
+   that holds this partition for items with this identifier.
+4. The answer contains the hash of each document that created an item with this identifier. There is
+   normally only one.
+5. The phone uses this hash in the key `("item", hash, kind)`, and gets the hash of the newest entry
+   from the index.
+6. The phone gets this entry from the document map. The entry contains the hashes of the document
+   that it leads to and of the previous entry. The phone follows them to whatever else it needs.
 
-A lookup always starts from a name or UUID, which leads to the index, or from a hash that is in
-another document or was given directly, such as on a label.
+A lookup always starts from a name or an identifier, which leads to the index, or from a hash that
+is in another document or was given directly, such as on a label.
 
 ## The Document Map
 * The key of a document is its hash, so a document cannot be changed or replaced. Adding the
@@ -120,7 +122,7 @@ so a notary cannot change their order.
 | `("account", identity, "contact")` | The newest contact information | The same identity |
 | `("schema", publisher, name, version)` | The schema | The same publisher |
 | `("receipt", document hash, notary)` | The notary's receipt for that document | The same notary |
-| `("item", UUID, kind)` | The newest statement of that kind about an object | Depends on the kind |
+| `("item", hash, kind)` | The newest statement of that kind about an item, a portion or a logistic unit. The hash is that of the document that created it | Depends on the kind |
 
 The `receipt` key makes it possible to find evidence of when a document existed.
 
@@ -175,16 +177,59 @@ supply-link does not dictate how organizations manage their version numbers. Exi
 are not affected, because they refer to their schema by hash.
 
 ## Goods
-An object that is tracked has a UUID, which is part of its keys in the index. The UUID is
-exchanged outside supply-link, for example as a QR code on a packing list or on a box.
+Three things can be tracked. All of them are handled in the same way:
 
-### UUIDs Are Large Enough
-Only random UUIDs (version 4) are accepted. They have 122 random bits. With 100 trillion objects,
-the chance that any two have the same UUID by accident is about 1 in a billion. Other versions
-can contain the time or be predictable.
+* An **item** is a single thing, such as a mixer.
+* A **portion** is a quantity of fungible goods, such as 50 kg of flour. It can name its batch or
+  lot, or several batches that it *may* come from.
+* A **logistic unit** is a physical collection of goods that can be handled as one unit or broken
+  apart. See below.
 
-A UUID is an identifier and not a secret, because anyone can read it in the index. Knowing it is
-not evidence of possession.
+Inside supply-link, each is identified by the hash of the document that created it. People do not
+have to see this hash. Nobody can make another document with the same hash, so nobody can publish a
+false first entry for an existing history.
+
+### Identifiers From Outside
+Most businesses already have identifiers for their goods and will not ask supply-link for one. An
+identifier from outside needs context to be unique, such as:
+
+| Goods | Identifier |
+|---|---|
+| An appliance | Manufacturer, model and serial number |
+| A lot | Producer, product and lot number |
+| A pallet load | The SSCC on its label |
+| Anything else | A random UUID, if a business wants supply-link to assign an identifier |
+
+* The document that creates something lists its identifiers. A secondary index leads from an
+  identifier to these documents. This lookup is common and must be fast, so the place of its records
+  is decided by the hash of the identifier.
+* The library cannot know where a serial number comes from, and does not enforce any rule about it.
+  It records who made each document that mentions it.
+* Several people can create an item with the same identifier. The library then returns all of them,
+  and shows who made each. It does not choose between them.
+
+### Proof by Physical Possession
+Trust in statements about goods comes from physical possession. Whoever receives an object can
+compare it with its documents in supply-link (decision 30). Reputation management will later build
+on what people find.
+
+### Logistic Units
+*Logistic unit* is a term of GS1: any composition of items for transport or storage that must be
+managed through the supply chain. Logistic units can be nested, for example:
+
+```text
+train --> container --> pallet load --> case --> individual items
+```
+
+| | Whole logistic unit | Something inside a logistic unit |
+|---|---|---|
+| **Custody** | Can be transferred if it is not inside another one | Cannot be transferred until it has been unpacked |
+| **Ownership** | Can be transferred at any time | Can be transferred at any time |
+
+* A transfer of custody covers everything that is inside.
+* A logistic unit can contain goods of several owners. An offer of ownership covers only what the
+  seller owns in it when the offer is made.
+* The custodian of something inside is the custodian of the outermost logistic unit.
 
 ### Custody and Ownership
 * **Ownership** is a legal concept that gives some kinds of authority over an object.
@@ -193,6 +238,12 @@ not evidence of possession.
 Each kind of statement about an object has one of these rules for who may make it: the owner, the
 custodian, either of them, or anyone. The party that creates an object in supply-link starts as
 its owner and custodian.
+
+| Action | May a custodian do it without the owner? |
+|---|---|
+| Pack and unpack | Yes |
+| Report loss, damage or theft | Yes. The report is visible at once, but the quantity changes only when the owner agrees |
+| Split a portion, use up goods, or replace a part | Only with the owner's permission, which can be given in advance |
 
 A transfer of custody or ownership has two steps. One party offers it. Then either the other
 party accepts it, or the first party aborts it. For example, a seller sends an object to a buyer
@@ -219,10 +270,10 @@ An offer can require evidence that the other party has the goods:
 2. The secret is only in the box, for example as a QR code on the packing slip.
 3. The acceptance must reveal the secret.
 
-The offer itself is public, so everyone can see that it is open, and an owner cannot secretly
-offer the same object to two buyers. A complete offer is also too large for one QR code, because
-its signature alone has more than 3 KB. Revealing the secret does no harm, because only the
-named party can accept.
+An offer that is shared shows everyone that it is open, so an owner cannot secretly offer the same
+object to two buyers. A complete offer is also too large for one QR code, because its signature
+alone has more than 3 KB. Revealing the secret does no harm, because only the named party can
+accept.
 
 **Known limit:** this proves that someone saw the slip. It does not prove that the right goods
 were in the box. The party that has the goods must check them (decision 30).
@@ -432,9 +483,9 @@ of it. Some will.
 
 * The index is divided into a fixed number of partitions, such as 4,096. The number is hard to
   change later, because all nodes must agree on it.
-* A hash of the main part of a key decides its partition, such as the UUID of an object or the name
-  of an organization. Everything about one object is therefore in one place, and any node can work
-  out where.
+* A hash of the main part of a key decides its partition, such as the hash that identifies an item
+  or the name of an organization. Everything about one object is therefore in one place, and any
+  node can work out where.
 * The history of a busy notary can be too large for one partition. It is divided into blocks that
   are in different partitions.
 * Each server publishes a signed list of the partitions that it holds, with its address. The lists
@@ -443,9 +494,19 @@ of it. Some will.
 * Anyone can see from the lists which partitions have too few copies. The goal is at least three
   different operators for each. Other servers can test whether a server really has what it lists.
 
-Servers can also offer other ways to search, such as by the parties that an entry names or by the
-type of goods. They create these *derived indexes* themselves from the public entries. A server can
-leave something out, but cannot invent anything, because nodes check every result.
+### Secondary Indexes
+Servers also need other ways to search. They create these *secondary indexes* themselves from the
+public documents. A server can leave something out, but cannot invent anything, because nodes check
+every result.
+
+| Search by | Used for | Must be fast |
+|---|---|---|
+| Identifier | Finding the documents about an object | Yes |
+| Lot or other source | Recalls: where did it go? | No |
+| Party and time | Recalls: what was in the same place? Also the unfinished business of an organization | No |
+| Type of goods | Discovery | Not decided |
+
+Searches that are rare can ask the servers of every partition.
 
 ## Selective Nodes
 Phones and the servers of businesses store only what is of interest to their owners. There are
@@ -467,7 +528,7 @@ three levels:
 * A selective node that does not have something says that it does not store it, and never that it
   does not exist.
 * However a node learns of something, such as from a QR code, a notification, an advertisement or a
-  derived index, it adds the key to its interests and checks the entries as usual.
+  secondary index, it adds the key to its interests and checks the entries as usual.
 
 ### What Must Not Be Forgotten
 Public documents can be fetched again, except that a node must keep:
@@ -496,6 +557,17 @@ The interests of a business combine those of its sites and staff.
 | 46 (records signed with a compromised key) | The order between trees comes from receipt times |
 | 51 (a new Public Suffix List takes effect at a point in the chain) | Needs a new rule, such as a time |
 
+## Organizations That Leave
+An organization leaves supply-link with a *separation* record, which its recovery key signs.
+
+* It marks the registration, and retires all keys of the organization, including the recovery key.
+  Old signatures stay valid.
+* It is permanent. The organization cannot come back with the same identity, and would have to start
+  anew.
+* Unfinished business does not prevent it, and is not the concern of supply-link. But the library
+  can list the unfinished business of an organization, such as open offers and goods that it still
+  owns or holds. This is a rare request and may be slow.
+
 ## Order of Work
 The next step is to solve the problems that [`use-cases.md`](use-cases.md) shows. This can change
 the design and the steps below.
@@ -507,7 +579,8 @@ the design and the steps below.
 3. Organizations, accounts and notaries. This removes the single chain, and changes the receipt
    and registration records and the README.
 4. Sync between nodes, and the interest policy.
-5. Custody and ownership, after the documents for goods have been designed.
+5. Custody and ownership, after the effects of privacy laws have been studied and the documents for
+   goods have been designed.
 6. Public servers with partitions.
 7. Notaries with several machines, and a trial of FoundationDB. Until then, there is one notary with
    one machine.
@@ -518,8 +591,8 @@ the design and the steps below.
   use:
   * Index servers could also store the entries and documents for their partitions. One request could
     then return a whole history, but the servers would need far more space.
-  * Derived indexes could have partitions of their own, chosen by what people search for. Otherwise
-    a search such as "which offers name me?" has to ask the servers of every partition.
+  * More secondary indexes could have partitions of their own, chosen by what people search for.
+    Otherwise a search such as "which offers name me?" has to ask the servers of every partition.
 * To confirm claims, a notary needs the histories of all the others, which grow with the whole
   network. Should each notary have one history for claims that can compete, and another for simple
   evidence of time? Only the first would then be needed.
@@ -533,6 +606,9 @@ the design and the steps below.
 * How do nodes send notifications to each other, including to phones that are offline?
 * Two people who make different entries without receipts can compete, such as when anyone may make a
   statement about an object. A false timestamp would then help. Which rule should decide?
+* What happens to the suborganizations of an organization that leaves?
+* How are identifiers written, so that everyone finds the same ones? A model can be written as
+  `KM 100` or `KM-100`.
 * How will creating an organization cost money, to limit what bad actors can do?
 * Which documents describe goods, which kinds of statement are there, and what is the rule for
   each?
@@ -545,8 +621,8 @@ the design and the steps below.
 * Where anyone may make a statement about an object, how can people find the useful statements
   among many false ones?
 * An old index entry is still correctly signed. Asking several servers helps a node to notice that
-  one of them hides newer entries, such as one that invalidates a key. Is that enough for a node that
-  has seen nothing newer itself?
+  one of them hides newer entries, such as one that invalidates a key. Is that enough for a node
+  that has seen nothing newer itself?
 * What decides the order of two events in the histories of different notaries when the times are
   equal or nearly equal?
 * Can a history be summarized, so that nodes do not have to read a very long one from the start?

@@ -1430,9 +1430,65 @@ A notary must be available and fast enough, but its history must never split. Fo
 against machines that fail. The approvals protect against compromised machines that work together,
 as long as they are fewer than a third.
 
+## 61. How goods are identified, grouped and changed
+
+* **Date:** 2027-01-01
+* **Status:** Accepted as a direction, but not implemented
+
+### Decision
+* Goods are found by the identifiers that they already have, together with the context that makes
+  them unique, such as the manufacturer, model and serial number. Supply-link can assign a UUID, but
+  this is only one possibility.
+* Inside supply-link, an item, portion or logistic unit is identified by the hash of the document
+  that created it.
+* The library does not enforce where an identifier comes from. It records who made each document
+  that mentions it, and shows all of them.
+* A physical collection of goods is called a *logistic unit*, a term of GS1. Logistic units can be
+  nested. Ownership can be transferred at any level. Custody can be transferred only for a logistic
+  unit or item that is not inside another logistic unit.
+* A custodian may pack, unpack, and report loss, damage or theft without the owner. Splitting, using
+  up goods and replacing parts need the owner's permission, which can be given in advance. A
+  reported loss changes the quantity only when the owner agrees.
+* The library accepts the reason that is given for a loss. Others decide whether they trust it.
+* Except for its identity, no business has to share any information.
+* Stock levels can be given exactly, or as more than a number. "In stock" means more than 0.
+
+[`storage-architecture.md`](storage-architecture.md) and [`use-cases.md`](use-cases.md) have the
+details.
+
+### Reason
+Most businesses will not put a new identifier on their goods, so an internal one cannot be used for
+tracking. The library cannot check the real world. Whoever has an object can compare it with its
+documents, so trust comes from physical possession.
+
+## 62. Leaving supply-link is permanent
+
+* **Date:** 2027-01-01
+* **Status:** Accepted as a direction, but not implemented
+
+### Decision
+* An organization can leave supply-link with a separation record that its recovery key signs. The
+  record marks the registration, and retires all keys of the organization, including the recovery
+  key.
+* The organization cannot come back with the same identity.
+* Unfinished business does not prevent an organization from leaving. The library provides a way to
+  list it, which does not have to be fast.
+
+### Reason
+Supply-link tracks information on behalf of businesses. What a business leaves unfinished is its own
+concern. The keys are retired and not declared compromised, so that its old signatures stay valid.
+
+**Known limit:** a thief who has the recovery key can separate the organization for good.
+
 ## Open Questions
 These have not been decided. Each will become a numbered entry when it is.
 
+* How are businesses with the same name told apart? Names of businesses are not necessarily unique,
+  and the library will not enforce that they are. The place can help, such as Joan's Bakery in New
+  York City and in Sydney, or the type of business, such as Acme Exterminating and Acme Plumbing
+  Supply. The organization name in an ID, such as `janesbakery` in `orders@janesbakery`, is
+  different: the library now accepts each one only once, because it is used to find keys. Should
+  that change?
 * What happens when an organization name is already registered and someone else
   presents evidence, such as ownership of the matching DNS domain?
 * Who checks evidence, how is the result recorded, and does it expire?
@@ -1494,6 +1550,9 @@ These tasks have no planned date, except where a place in the order is given.
 
 * The next task: solve the problems that [`use-cases.md`](use-cases.md) shows, and complete the use
   cases. This comes before implementing decisions 59 and 60.
+* Find out how privacy laws such as the GDPR affect the design, before the documents for goods are
+  designed. Documents are public, copied to many servers, and never deleted. This may conflict with
+  a right to have personal data erased, and the name of a sole trader can be personal data.
 * Then replace the single history chain with the design in
   [`storage-architecture.md`](storage-architecture.md) (decision 59), in the order of work given
   there. Update "How the History Chain Works" in `README.md` too.
