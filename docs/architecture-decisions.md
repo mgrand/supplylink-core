@@ -1492,8 +1492,8 @@ All of these must be done before the core library is released for the first time
 ## To Do
 These tasks have no planned date, except where a place in the order is given.
 
-* The next task: write a set of use cases, and find out what problems there are in applying the
-  library to them. This comes before implementing decisions 59 and 60.
+* The next task: solve the problems that [`use-cases.md`](use-cases.md) shows, and complete the use
+  cases. This comes before implementing decisions 59 and 60.
 * Then replace the single history chain with the design in
   [`storage-architecture.md`](storage-architecture.md) (decision 59), in the order of work given
   there. Update "How the History Chain Works" in `README.md` too.

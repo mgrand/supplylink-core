@@ -94,6 +94,8 @@ To learn more, see:
   reasons for it.
 * [`docs/storage-architecture.md`](docs/storage-architecture.md) for the planned way to store and
   find documents, which will replace the single history chain.
+* [`docs/use-cases.md`](docs/use-cases.md) for the situations that supply-link should support, and
+  the problems that they show.
 * [`docs/registration-records.md`](docs/registration-records.md) for the registration
   records.
 * [`docs/consumer-guidance.md`](docs/consumer-guidance.md) for advice to authors of software

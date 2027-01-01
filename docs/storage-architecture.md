@@ -497,8 +497,8 @@ The interests of a business combine those of its sites and staff.
 | 51 (a new Public Suffix List takes effect at a point in the chain) | Needs a new rule, such as a time |
 
 ## Order of Work
-The next step is to write a set of use cases, and to find out what problems there are in applying
-the library to them. This can change the design and the steps below.
+The next step is to solve the problems that [`use-cases.md`](use-cases.md) shows. This can change
+the design and the steps below.
 
 1. The `HashDocumentMap` and `DocumentIndex` traits, with versions that use `redb`. The traits
    allow for competing entries, selective storage and numbered changes from the start, because these
