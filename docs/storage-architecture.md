@@ -1,6 +1,6 @@
 # Storage Architecture
 
-* **Date:** 2026-12-27, last updated 2026-12-30
+* **Date:** 2026-12-27, last updated 2027-01-01
 * **Status:** Proposal. The direction is agreed (decisions 59 and 60 in
   [`architecture-decisions.md`](architecture-decisions.md)), but none of it is implemented, and
   the open issues at the end are not settled.
@@ -39,6 +39,29 @@ newest entries for a key can be found without reading the older ones.
 
 **To be reviewed:** keeping a record of every change makes the index larger than keeping only the
 newest one for each key. This should be weighed again when there is data from real use.
+
+### Finding a Document
+Nobody has to know the hash of a document in advance. The two maps are used in different ways:
+
+| | Index | Document map |
+|---|---|---|
+| **A node looks up** | A key, such as `("item", UUID, kind)` | The hash of a document |
+| **The place is decided by** | A hash of the main part of the key, such as the UUID | The hash of the document itself |
+| **The node knows it because** | It has the UUID or name, and calculates the hash | The index or another document contains it |
+
+For example, this happens when a phone scans the label on a box:
+
+1. The label contains the UUID of the object.
+2. The phone calculates the hash of the UUID, which gives the number of a partition of the index.
+3. The phone has the lists of what each server holds (see "Public Index Servers"). It asks a server
+   that holds this partition for the entries about the UUID.
+4. The answer contains the hash of the newest entry.
+5. The phone gets this entry from the document map. The entry contains the hashes of the document
+   that it leads to and of the previous entry.
+6. The phone follows these hashes to whatever else it needs.
+
+A lookup always starts from a name or UUID, which leads to the index, or from a hash that is in
+another document or was given directly, such as on a label.
 
 ## The Document Map
 * The key of a document is its hash, so a document cannot be changed or replaced. Adding the
@@ -474,6 +497,9 @@ The interests of a business combine those of its sites and staff.
 | 51 (a new Public Suffix List takes effect at a point in the chain) | Needs a new rule, such as a time |
 
 ## Order of Work
+The next step is to write a set of use cases, and to find out what problems there are in applying
+the library to them. This can change the design and the steps below.
+
 1. The `HashDocumentMap` and `DocumentIndex` traits, with versions that use `redb`. The traits
    allow for competing entries, selective storage and numbered changes from the start, because these
    are hard to add later. `redb` needs Rust 1.90, so the oldest supported version goes up from 1.89.
@@ -488,6 +514,12 @@ The interests of a business combine those of its sites and staff.
 
 ## Open Issues
 * What is the economic model, and how are notaries paid?
+* What should be optimized? We do not know yet, so these ideas wait until there is data from real
+  use:
+  * Index servers could also store the entries and documents for their partitions. One request could
+    then return a whole history, but the servers would need far more space.
+  * Derived indexes could have partitions of their own, chosen by what people search for. Otherwise
+    a search such as "which offers name me?" has to ask the servers of every partition.
 * To confirm claims, a notary needs the histories of all the others, which grow with the whole
   network. Should each notary have one history for claims that can compete, and another for simple
   evidence of time? Only the first would then be needed.
