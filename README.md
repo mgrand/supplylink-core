@@ -48,7 +48,7 @@ This has several uses:
 * **Detecting changes:** each receipt depends on all those before it. Changing, removing or
   inserting an old receipt would break the link from the next one, so anyone who has a later
   receipt can detect it.
-* **Settling conflicts:** if two people try to register the same name, the one whose
+* **Settling conflicts:** if two people try to register the same ID, the one whose
   registration comes first in the chain gets it.
 * **Agreeing on who is registered:** each node reads the chain from the beginning and applies
   the same rules, so all nodes reach the same result without having to trust each other.
@@ -79,8 +79,8 @@ format and interfaces may still change.
 These parts work today:
 * Signed JSON and BSON documents, using quantum-resistant ML-DSA-65 signatures and SHA-384
   hashes.
-* Registering organizations, suborganizations and other principals, including replacing and
-  invalidating their keys.
+* Registering organizations and other principals, including replacing and invalidating their keys.
+  Suborganizations are supported only for notaries, and for IDs such as `janesbakery.uk.com`.
 * A single notary, which gives evidence of when documents were received and settles
   competing registrations.
 * Record types defined by schemas, which anyone can publish and every node checks. JSON

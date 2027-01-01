@@ -96,9 +96,14 @@ Some companies sell names under their own domains, such as `uk.com`. The core li
 such a name as a suborganization, which needs the company's approval. Consumers can suggest
 registering a single word, such as `janesbakery`, instead.
 
+## Display Names Are Not Unique
+Several businesses can have the same display name, such as "Joan's Bakery". Only the ID, such as
+`joansbakery`, is unique. Consumers should always show the ID with the display name. Otherwise,
+anyone could pose as a well-known business.
+
 ## Unverified Organizations
-Anyone can register an unused organization name. Consumers must clearly show when an
-organization has presented no evidence of legitimacy, especially when its name resembles
+Anyone can register an unused organization ID. Consumers must clearly show when an
+organization has presented no evidence of legitimacy, especially when its ID resembles
 a well-known business or DNS domain.
 
 ## Pending Registrations

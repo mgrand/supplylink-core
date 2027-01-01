@@ -10,7 +10,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::schema::{built_in_schema, check_built_in};
 use crate::{
-    ContentHash, DataFormat, Document, Error, Metadata, OrganizationName, PrincipalId, PublicKey,
+    ContentHash, DataFormat, Document, Error, Metadata, OrganizationId, PrincipalId, PublicKey,
     RecordType, SchemaReference, Signer, Timestamp,
 };
 
@@ -72,8 +72,8 @@ records! {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OrganizationRegistration {
-    /// The name to register.
-    pub organization: OrganizationName,
+    /// The ID to register.
+    pub organization: OrganizationId,
     /// The key that signed this record. It overrides all administrator keys.
     pub recovery_key: RecoveryKeyRecord,
     /// The first administrator key.
@@ -84,13 +84,13 @@ pub struct OrganizationRegistration {
 }
 
 /// Approves the registration of a suborganization, or restores a suborganization after its
-/// approval was withdrawn. It replaces any earlier approval for the same name. Signed by the
+/// approval was withdrawn. It replaces any earlier approval for the same ID. Signed by the
 /// parent's administrator.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SuborganizationApproval {
-    /// The name of the suborganization.
-    pub organization: OrganizationName,
+    /// The ID of the suborganization.
+    pub organization: OrganizationId,
     /// The hash of the recovery key that the suborganization will use, or of its current one
     /// if it is already registered.
     pub recovery_key: ContentHash,
@@ -301,7 +301,7 @@ macro_rules! as_text {
 
 as_text!(
     ContentHash,
-    OrganizationName,
+    OrganizationId,
     PrincipalId,
     RecordType,
     Timestamp

@@ -15,8 +15,8 @@ use crate::records::{
 };
 use crate::schema::SchemaSet;
 use crate::{
-    ContentHash, Document, Error, KeyStore, OrganizationName, PrincipalId, PublicKey,
-    PublicSuffixes, RegistrationAuthority, Signer, Timestamp,
+    ContentHash, Document, Error, KeyStore, OrganizationId, PrincipalId, PublicKey, PublicSuffixes,
+    RegistrationAuthority, Signer, Timestamp,
 };
 
 const NOTARY: &str = "notary";
@@ -97,7 +97,7 @@ impl RegisteredKey {
 
 #[derive(Debug, Clone)]
 struct Organization {
-    parent: Option<OrganizationName>,
+    parent: Option<OrganizationId>,
     /// The parent's approval, if this is a suborganization.
     approval: Option<ContentHash>,
     recovery_key: PublicKey,
@@ -127,8 +127,8 @@ impl Organization {
 
 #[derive(Debug, Clone)]
 struct Approval {
-    parent: OrganizationName,
-    organization: OrganizationName,
+    parent: OrganizationId,
+    organization: OrganizationId,
     recovery_key: ContentHash,
     withdrawn: bool,
 }
@@ -145,11 +145,11 @@ struct AppliedRecord {
 
 /// The effect of a valid record.
 enum Change {
-    Register(OrganizationName, Box<Organization>),
+    Register(OrganizationId, Box<Organization>),
     Approve(Approval),
     Withdraw(ContentHash),
     SetKeys(PrincipalId, Vec<RegisteredKey>),
-    SetRecoveryKey(OrganizationName, PublicKey),
+    SetRecoveryKey(OrganizationId, PublicKey),
 }
 
 /// Which of an organization's keys signed a record.
@@ -178,10 +178,10 @@ pub struct Registry {
     authority: Arc<dyn RegistrationAuthority>,
     suffixes: PublicSuffixes,
     schemas: SchemaSet,
-    organizations: HashMap<OrganizationName, Organization>,
+    organizations: HashMap<OrganizationId, Organization>,
     approvals: HashMap<ContentHash, Approval>,
     /// The latest approval for each suborganization, which is the only one that can be used.
-    latest_approvals: HashMap<OrganizationName, ContentHash>,
+    latest_approvals: HashMap<OrganizationId, ContentHash>,
     /// The records that took effect.
     applied: HashMap<ContentHash, AppliedRecord>,
     /// When each document was first received by a notary.
@@ -269,7 +269,7 @@ impl Registry {
 
     /// The current recovery key of an organization. A parent must name it to restore a
     /// suborganization after withdrawing its approval.
-    pub fn recovery_key(&self, organization: &OrganizationName) -> Option<&PublicKey> {
+    pub fn recovery_key(&self, organization: &OrganizationId) -> Option<&PublicKey> {
         Some(&self.organizations.get(organization)?.recovery_key)
     }
 
@@ -314,7 +314,7 @@ impl Registry {
     /// The registrations of the `notary` organization and the first notary have no receipts,
     /// so they are judged by their own timestamps, which their signer chose. If those are in
     /// doubt, declare the key compromised without a start, which lists all its records.
-    pub fn records_to_review(&self, organization: &OrganizationName) -> Vec<ContentHash> {
+    pub fn records_to_review(&self, organization: &OrganizationId) -> Vec<ContentHash> {
         let mut records: Vec<_> = self
             .applied
             .iter()
@@ -393,7 +393,7 @@ impl Registry {
     }
 
     /// The record that an organization's next record must refer to.
-    pub fn last_record(&self, organization: &OrganizationName) -> Option<&ContentHash> {
+    pub fn last_record(&self, organization: &OrganizationId) -> Option<&ContentHash> {
         self.organizations.get(organization).map(|o| &o.last_record)
     }
 
@@ -402,7 +402,7 @@ impl Registry {
         self.last_receipt.as_ref().map(|(hash, _)| hash)
     }
 
-    fn organization(&self, name: &OrganizationName) -> Result<&Organization, Error> {
+    fn organization(&self, name: &OrganizationId) -> Result<&Organization, Error> {
         self.organizations.get(name).ok_or(Error::UnknownSigner)
     }
 
@@ -415,7 +415,7 @@ impl Registry {
     }
 
     /// When approval was withdrawn from an organization or any of its ancestors.
-    fn withdrawn(&self, name: &OrganizationName) -> Option<Position> {
+    fn withdrawn(&self, name: &OrganizationId) -> Option<Position> {
         let organization = self.organizations.get(name)?;
         let ancestor = organization.parent.as_ref().and_then(|p| self.withdrawn(p));
         organization.withdrawn.into_iter().chain(ancestor).min()
@@ -477,6 +477,7 @@ impl Registry {
                 if self.suffixes.parent(&record.organization)?.as_ref() != Some(parent) {
                     return Err(Error::NotAuthorized);
                 }
+                self.check_suborganization(&record.organization)?;
                 // If the suborganization exists, this restores it after a withdrawal.
                 if let Some(existing) = self.organizations.get(&record.organization) {
                     if existing.withdrawn.is_none() {
@@ -550,7 +551,7 @@ impl Registry {
     fn check_admin_record(
         &self,
         document: &Document,
-        name: &OrganizationName,
+        name: &OrganizationId,
         previous: &ContentHash,
     ) -> Result<SignedWith, Error> {
         if *document.signer() != name.admin() {
@@ -583,12 +584,23 @@ impl Registry {
     fn check_routine_record(
         &self,
         document: &Document,
-        name: &OrganizationName,
+        name: &OrganizationId,
         previous: &ContentHash,
     ) -> Result<(), Error> {
         match self.check_admin_record(document, name, previous)? {
             SignedWith::AdminKey => Ok(()),
             SignedWith::RecoveryKey => Err(Error::NotAuthorized),
+        }
+    }
+
+    /// Checks that this version supports a suborganization. The first release supports them only
+    /// for notaries, and for IDs under domains such as `uk.com`. See decision 64 in
+    /// `docs/architecture-decisions.md`.
+    fn check_suborganization(&self, id: &OrganizationId) -> Result<(), Error> {
+        if id.is_within(NOTARY) || self.suffixes.is_under_private_suffix(id) {
+            Ok(())
+        } else {
+            Err(Error::UnsupportedSuborganization(id.clone()))
         }
     }
 
@@ -607,6 +619,9 @@ impl Registry {
         }
         if self.organizations.contains_key(&name) {
             return Err(Error::NameTaken);
+        }
+        if parent.is_some() {
+            self.check_suborganization(&name)?;
         }
         match (&parent, &record.parent_approval) {
             (None, None) => {}

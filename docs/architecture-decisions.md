@@ -520,7 +520,7 @@ be part of `janesbakery`.
 * `admin@notary` can shut down a suborganization of `notary` by withdrawing approval.
 
 Decision 47 adds that a parent can restore a suborganization, and decision 49 that a new
-approval replaces an earlier one.
+approval replaces an earlier one. Decision 64 limits suborganizations in the first release.
 
 ## 23. The history chain decides between conflicting records
 
@@ -972,6 +972,8 @@ controlling the names under its own domain.
 ### Consequences
 * Some companies sell names under their own domains, such as `uk.com`. A business that has
   such a name needs that company's approval to register it, or can register a single word.
+
+Decision 64 uses the private section to decide which suborganizations the first release supports.
 
 ## 43. Approvals of schemas need receipts and can be repeated
 
@@ -1473,6 +1475,8 @@ documents, so trust comes from physical possession.
 * The organization cannot come back with the same identity.
 * Unfinished business does not prevent an organization from leaving. The library provides a way to
   list it, which does not have to be fast.
+* A parent organization can leave only after each of its suborganizations has left, or the parent
+  has withdrawn its approval.
 
 ### Reason
 Supply-link tracks information on behalf of businesses. What a business leaves unfinished is its own
@@ -1506,7 +1510,7 @@ only one business.
 ## 64. The first release supports suborganizations only for two purposes
 
 * **Date:** 2027-01-01
-* **Status:** Accepted, but not implemented
+* **Status:** Accepted
 * **Limits for the first release:** Decisions 5 and 22
 
 ### Decision
@@ -1524,10 +1528,14 @@ Decision 20 uses suborganizations for notaries, and decision 42 for names such a
 `janesbakery.uk.com`. Other uses can wait.
 
 ### Consequences
-* The library now accepts every suborganization, and ignores the private section of the list. Both
-  must change before the first release.
-* The owner of a domain such as `uk.com` must register it and approve each name under it. Until then,
-  nobody can register `janesbakery.uk.com`.
+* The library rejects approvals and registrations of other suborganizations, and says why.
+* The library now reads the private section of the list, which decision 42 ignored. It uses it only
+  to recognize suborganizations that are allowed. `uk.com` is still not a public suffix.
+* The owner of a domain such as `uk.com` must register it and approve each ID under it. Until then,
+  nobody can register `janesbakery.uk.com`. This is safer than letting anyone do it, and can be
+  relaxed later.
+* A suffix can itself be a suborganization, such as `s3.amazonaws.com`. This is allowed too, because
+  its owner must be able to approve the IDs under it.
 * Nodes with the first release will reject other suborganizations, so they must be upgraded before
   these can be used. Notaries are not affected.
 
@@ -1540,10 +1548,9 @@ These have not been decided. Each will become a numbered entry when it is.
 * What happens when the ID of an organization is already registered and someone else
   presents evidence, such as ownership of the matching DNS domain?
 * Who checks evidence, how is the result recorded, and does it expire?
-* What happens to the suborganizations of an organization that leaves supply-link (decision 62)? We
-  expect to require that each one is first separated too, made a top-level organization, or
-  transferred to another parent. The last two change its ID, because the ID contains that of the
-  parent. This must be settled for the first release, at least for the two kinds that it supports.
+* Should a suborganization whose parent leaves be able to become a top-level organization or move to
+  another parent? Both change its ID, because the ID contains that of the parent. For now, neither
+  is possible (decision 62).
 * What may an administrator do, and what control does an organization keep over its
   suborganizations?
 * Which other account names are reserved?
@@ -1594,7 +1601,6 @@ All of these must be done before the core library is released for the first time
   not change after the release until the history chain records which version applies
   (decision 51).
 * Settle how nodes with different versions of Unicode agree about data (decision 57).
-* Accept only the two kinds of suborganization that the first release supports (decision 64).
 * Run the release check, `cargo test -- --ignored`. It fails until all three hashes are
   filled in and the built-in schemas are signed with the real key.
 

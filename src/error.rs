@@ -3,7 +3,7 @@
 use std::fmt;
 
 use crate::records::InvalidationReason;
-use crate::{PrincipalId, RecordType, SchemaReference};
+use crate::{OrganizationId, PrincipalId, RecordType, SchemaReference};
 
 /// Reasons that an operation in this library can fail.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,8 +42,8 @@ pub enum Error {
     WrongKey,
     /// Text is not a record type name.
     MalformedRecordType,
-    /// Text is not an organization name.
-    MalformedOrganizationName,
+    /// Text is not the ID of an organization.
+    MalformedOrganizationId,
     /// A document claims to be the schema for schemas but is not the one built in.
     UntrustedRootSchema,
     /// The document that contains a schema is not available.
@@ -65,14 +65,16 @@ pub enum Error {
     InvalidRecord(&'static str),
     /// A record does not follow the latest one, because another one came first.
     HistoryConflict,
-    /// The organization name or ID is already registered.
+    /// The ID of the organization or account is already registered.
     NameTaken,
-    /// The organization name is reserved or is a public DNS suffix.
+    /// The ID of the organization is reserved or is a public DNS suffix.
     NameNotAllowed,
     /// The signer is not allowed to do this.
     NotAuthorized,
     /// The ID can never belong to a notary.
     NotANotaryId(PrincipalId),
+    /// This version of the library does not support this suborganization.
+    UnsupportedSuborganization(OrganizationId),
     /// The parent organization has not approved the registration.
     NotApproved,
     /// The parent organization has withdrawn its approval.
@@ -128,7 +130,7 @@ impl fmt::Display for Error {
             Self::MalformedPrincipalId => write!(f, "malformed principal ID"),
             Self::WrongKey => write!(f, "the document names a different key"),
             Self::MalformedRecordType => write!(f, "malformed record type name"),
-            Self::MalformedOrganizationName => write!(f, "malformed organization name"),
+            Self::MalformedOrganizationId => write!(f, "malformed organization ID"),
             Self::UntrustedRootSchema => write!(f, "the document is not the schema for schemas"),
             Self::UnknownSchema(hash) => write!(f, "the schema {hash} is not available"),
             Self::UntrustedSchema(record_type) => {
@@ -145,13 +147,19 @@ impl fmt::Display for Error {
             Self::SchemaViolation(reason) => write!(f, "data does not fit its schema: {reason}"),
             Self::InvalidRecord(reason) => write!(f, "invalid record: {reason}"),
             Self::HistoryConflict => write!(f, "another record came first"),
-            Self::NameTaken => write!(f, "the name is already registered"),
-            Self::NameNotAllowed => write!(f, "the name cannot be registered"),
+            Self::NameTaken => write!(f, "the ID is already registered"),
+            Self::NameNotAllowed => write!(f, "the ID cannot be registered"),
             Self::NotAuthorized => write!(f, "the signer is not allowed to do this"),
             Self::NotANotaryId(id) => write!(
                 f,
                 "{id} cannot be a notary. A notary's ID ends in \"@notary\" or \".notary\", and is \
                  not reserved"
+            ),
+            Self::UnsupportedSuborganization(id) => write!(
+                f,
+                "{id} is a suborganization, which is not supported yet. The only exceptions are \
+                 suborganizations of \"notary\", and IDs directly under a domain whose owner gives \
+                 out names, such as \"janesbakery.uk.com\""
             ),
             Self::NotApproved => write!(f, "the parent organization has not approved this"),
             Self::ApprovalWithdrawn => write!(f, "the parent organization withdrew its approval"),

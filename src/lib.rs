@@ -66,7 +66,7 @@ pub use hash::ContentHash;
 pub use keystore::{KeyStore, MemoryKeyStore};
 pub use names::PublicSuffixes;
 pub use notary::Notary;
-pub use principal::{OrganizationName, PrincipalId};
+pub use principal::{OrganizationId, PrincipalId};
 pub use registry::{KeyStatus, Outcome, RegisteredKey, Registry};
 pub use schema::{RecordType, SchemaReference};
 pub use signing::{PrivateKeyBytes, PublicKey, Signature, Signer, SigningKey};

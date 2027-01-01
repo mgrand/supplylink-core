@@ -339,14 +339,14 @@ fn notary_must_have_a_possible_id() {
 #[test]
 fn new_approval_replaces_the_earlier_one() {
     let mut network = Network::new();
-    let jane = network.join("janesbakery", 1);
+    let domain = network.join("uk.com", 1);
     let (wrong, right) = (
-        Owner::new("east.janesbakery"),
-        Owner::new("east.janesbakery"),
+        Owner::new("janesbakery.uk.com"),
+        Owner::new("janesbakery.uk.com"),
     );
-    let mistake = jane.approval(&wrong, network.last(&jane));
+    let mistake = domain.approval(&wrong, network.last(&domain));
     network.register(&mistake, 2).unwrap();
-    let correction = jane.approval(&right, network.last(&jane));
+    let correction = domain.approval(&right, network.last(&domain));
     network.register(&correction, 3).unwrap();
 
     let result = network.register(&wrong.registration(Some(mistake.hash())), 4);
@@ -355,20 +355,20 @@ fn new_approval_replaces_the_earlier_one() {
     let withdraw = |approval: &Document, network: &Network| {
         let record = SuborganizationWithdrawal {
             approval: approval.hash(),
-            previous: network.last(&jane),
+            previous: network.last(&domain),
         };
-        jane.sign(&record, &jane.admin)
+        domain.sign(&record, &domain.admin)
     };
     let useless = withdraw(&mistake, &network);
     assert!(network.register(&useless, 4).is_err());
 
     // Approvals for other names are not affected.
-    let west = Owner::new("west.janesbakery");
-    let approval = jane.approval(&west, network.last(&jane));
+    let florist = Owner::new("florist.uk.com");
+    let approval = domain.approval(&florist, network.last(&domain));
     network.register(&approval, 4).unwrap();
     let registration = right.registration(Some(correction.hash()));
     assert_eq!(network.register(&registration, 5), Ok(()));
-    let registration = west.registration(Some(approval.hash()));
+    let registration = florist.registration(Some(approval.hash()));
     assert_eq!(network.register(&registration, 5), Ok(()));
     let withdrawal = withdraw(&correction, &network);
     assert_eq!(network.register(&withdrawal, 6), Ok(()));
@@ -413,60 +413,62 @@ fn registration_of_the_first_notary_can_be_reviewed() {
 #[test]
 fn withdrawn_suborganization_can_be_restored() {
     let mut network = Network::new();
-    let jane = network.join("janesbakery", 1);
-    let mut east = Owner::new("east.janesbakery");
-    let first = jane.approval(&east, network.last(&jane));
+    let domain = network.join("uk.com", 1);
+    let mut bakery = Owner::new("janesbakery.uk.com");
+    let first = domain.approval(&bakery, network.last(&domain));
     network.register(&first, 2).unwrap();
-    let registration = east.registration(Some(first.hash()));
+    let registration = bakery.registration(Some(first.hash()));
     network.register(&registration, 2).unwrap();
     let is_invalid = |result| matches!(result, Err(Error::InvalidRecord(_)));
 
     // An approval that nobody could use is rejected.
-    let useless = jane.approval(&east, network.last(&jane));
+    let useless = domain.approval(&bakery, network.last(&domain));
     assert!(is_invalid(network.register(&useless, 3)));
 
     // The approval that restores it must name the current recovery key.
-    let original = std::mem::replace(&mut east.recovery, new_key());
+    let original = std::mem::replace(&mut bakery.recovery, new_key());
     let change = RecoveryKeyChange {
-        recovery_key: recovery_record(&east.recovery),
-        previous: network.last(&east),
+        recovery_key: recovery_record(&bakery.recovery),
+        previous: network.last(&bakery),
     };
-    network.register(&east.sign(&change, &original), 3).unwrap();
+    network
+        .register(&bakery.sign(&change, &original), 3)
+        .unwrap();
     let current = network
         .registry()
-        .recovery_key(&"east.janesbakery".parse().unwrap());
-    assert_eq!(current, Some(&east.recovery.public_key()));
+        .recovery_key(&"janesbakery.uk.com".parse().unwrap());
+    assert_eq!(current, Some(&bakery.recovery.public_key()));
 
     let mut approval = first;
     for hour in [4, 7] {
         let withdraw = SuborganizationWithdrawal {
             approval: approval.hash(),
-            previous: network.last(&jane),
+            previous: network.last(&domain),
         };
         network
-            .register(&jane.sign(&withdraw, &jane.admin), hour)
+            .register(&domain.sign(&withdraw, &domain.admin), hour)
             .unwrap();
-        let during = note("admin@east.janesbakery", &east.admin);
+        let during = note("admin@janesbakery.uk.com", &bakery.admin);
         network.record_time(&during, hour);
         assert_eq!(
             network.registry().check_signer(&during),
             Err(Error::ApprovalWithdrawn)
         );
         let outdated = SuborganizationApproval {
-            organization: "east.janesbakery".parse().unwrap(),
+            organization: "janesbakery.uk.com".parse().unwrap(),
             recovery_key: key_hash(&original),
-            previous: network.last(&jane),
+            previous: network.last(&domain),
         };
-        let outdated = jane.sign(&outdated, &jane.admin);
+        let outdated = domain.sign(&outdated, &domain.admin);
         assert!(is_invalid(network.register(&outdated, hour + 1)));
 
-        approval = jane.approval(&east, network.last(&jane));
+        approval = domain.approval(&bakery, network.last(&domain));
         network.register(&approval, hour + 1).unwrap();
         // Its keys work again, and so do the documents from the time in between.
         assert_eq!(network.registry().check_signer(&during), Ok(()));
         let add = |c: &mut KeyChange| c.add = vec![record(&new_key())];
         assert_eq!(
-            network.change_keys(&east, &east.admin, hour + 2, add),
+            network.change_keys(&bakery, &bakery.admin, hour + 2, add),
             Ok(())
         );
     }
@@ -510,8 +512,11 @@ fn names_are_first_come_first_served() {
         ("supply-link", Error::NameNotAllowed),
         ("com", Error::NameNotAllowed),
         ("co.uk", Error::NameNotAllowed),
-        ("sales.janesbakery", Error::NotApproved),
-        ("sales.example.com", Error::NotApproved),
+        ("janesbakery.uk.com", Error::NotApproved),
+        (
+            "sales.example.com",
+            Error::UnsupportedSuborganization("sales.example.com".parse().unwrap()),
+        ),
     ] {
         let owner = Owner::new(name);
         assert_eq!(
@@ -892,44 +897,44 @@ fn start_of_a_compromise_can_only_become_earlier() {
 #[test]
 fn recovery_key_can_sign_only_what_recovery_needs() {
     let mut network = Network::new();
-    let jane = network.join("janesbakery", 1);
-    let east = Owner::new("east.janesbakery");
+    let domain = network.join("uk.com", 1);
+    let bakery = Owner::new("janesbakery.uk.com");
     let approval = |previous| SuborganizationApproval {
-        organization: east.name.parse().unwrap(),
-        recovery_key: key_hash(&east.recovery),
+        organization: bakery.name.parse().unwrap(),
+        recovery_key: key_hash(&bakery.recovery),
         previous,
     };
     let account = |previous| AccountRegistration {
-        id: id("orders@janesbakery"),
+        id: id("orders@uk.com"),
         key: record(&new_key()),
         previous,
     };
 
-    let last = network.last(&jane);
+    let last = network.last(&domain);
     let refused = Err(Error::NotAuthorized);
-    let by_recovery_key = jane.sign(&approval(last.clone()), &jane.recovery);
+    let by_recovery_key = domain.sign(&approval(last.clone()), &domain.recovery);
     assert_eq!(network.register(&by_recovery_key, 2), refused);
-    let by_recovery_key = jane.sign(&account(last.clone()), &jane.recovery);
+    let by_recovery_key = domain.sign(&account(last.clone()), &domain.recovery);
     assert_eq!(network.register(&by_recovery_key, 2), refused);
 
-    let approval = jane.sign(&approval(last), &jane.admin);
+    let approval = domain.sign(&approval(last), &domain.admin);
     network.register(&approval, 2).unwrap();
     let withdrawal = SuborganizationWithdrawal {
         approval: approval.hash(),
-        previous: network.last(&jane),
+        previous: network.last(&domain),
     };
     network
-        .register(&jane.sign(&withdrawal, &jane.recovery), 3)
+        .register(&domain.sign(&withdrawal, &domain.recovery), 3)
         .unwrap();
 
     // The owner can use the recovery key to add an administrator key, and then use that.
     let new_admin = new_key();
     network
-        .change_keys(&jane, &jane.recovery, 4, |c| {
+        .change_keys(&domain, &domain.recovery, 4, |c| {
             c.add = vec![record(&new_admin)]
         })
         .unwrap();
-    let by_new_admin = jane.sign(&account(network.last(&jane)), &new_admin);
+    let by_new_admin = domain.sign(&account(network.last(&domain)), &new_admin);
     assert_eq!(network.register(&by_new_admin, 5), Ok(()));
 }
 
@@ -987,22 +992,22 @@ fn old_recovery_key_cannot_be_used_again() {
 #[test]
 fn suborganization_needs_approval_that_can_be_withdrawn() {
     let mut network = Network::new();
-    let jane = network.join("janesbakery", 1);
+    let domain = network.join("uk.com", 1);
     let bob = network.join("bobsflour", 1);
-    let (east, imposter) = (
-        Owner::new("east.janesbakery"),
-        Owner::new("east.janesbakery"),
+    let (bakery, imposter) = (
+        Owner::new("janesbakery.uk.com"),
+        Owner::new("janesbakery.uk.com"),
     );
 
-    let wrong_parent = bob.approval(&east, network.last(&bob));
+    let wrong_parent = bob.approval(&bakery, network.last(&bob));
     assert_eq!(
         network.register(&wrong_parent, 2),
         Err(Error::NotAuthorized)
     );
-    let approval = jane.approval(&east, network.last(&jane));
+    let approval = domain.approval(&bakery, network.last(&domain));
     let approved = Some(approval.hash());
     assert_eq!(
-        network.register(&east.registration(approved.clone()), 2),
+        network.register(&bakery.registration(approved.clone()), 2),
         Err(Error::NotApproved)
     );
     network.register(&approval, 2).unwrap();
@@ -1010,37 +1015,66 @@ fn suborganization_needs_approval_that_can_be_withdrawn() {
         network.register(&imposter.registration(approved.clone()), 2),
         Err(Error::NotApproved)
     );
-    network.register(&east.registration(approved), 2).unwrap();
+    network.register(&bakery.registration(approved), 2).unwrap();
 
     // Withdrawal works even if the suborganization has replaced its recovery key.
     let new_recovery = new_key();
     let change = RecoveryKeyChange {
         recovery_key: recovery_record(&new_recovery),
-        previous: network.last(&east),
+        previous: network.last(&bakery),
     };
     network
-        .register(&east.sign(&change, &east.recovery), 3)
+        .register(&bakery.sign(&change, &bakery.recovery), 3)
         .unwrap();
-    let early = note("admin@east.janesbakery", &east.admin);
+    let early = note("admin@janesbakery.uk.com", &bakery.admin);
     network.record_time(&early, 3);
 
     let withdrawal = SuborganizationWithdrawal {
         approval: approval.hash(),
-        previous: network.last(&jane),
+        previous: network.last(&domain),
     };
     // All of these have the same time, so their order in the chain decides.
     network
-        .register(&jane.sign(&withdrawal, &jane.admin), 3)
+        .register(&domain.sign(&withdrawal, &domain.admin), 3)
         .unwrap();
-    let late = note("admin@east.janesbakery", &east.admin);
+    let late = note("admin@janesbakery.uk.com", &bakery.admin);
     network.record_time(&late, 3);
     let registry = network.registry();
     assert_eq!(registry.check_signer(&early), Ok(()));
     assert_eq!(registry.check_signer(&late), Err(Error::ApprovalWithdrawn));
     let add = |c: &mut KeyChange| c.add = vec![record(&new_key())];
-    for key in [&east.admin, &new_recovery] {
-        let result = network.change_keys(&east, key, 5, add);
+    for key in [&bakery.admin, &new_recovery] {
+        let result = network.change_keys(&bakery, key, 5, add);
         assert_eq!(result, Err(Error::ApprovalWithdrawn));
+    }
+}
+
+#[test]
+fn other_suborganizations_are_not_supported_yet() {
+    let mut network = Network::new();
+    let jane = network.join("janesbakery", 1);
+    let domain = network.join("uk.com", 1);
+    let bakery = Owner::new("janesbakery.uk.com");
+    let approval = domain.approval(&bakery, network.last(&domain));
+    network.register(&approval, 2).unwrap();
+    let registration = bakery.registration(Some(approval.hash()));
+    network.register(&registration, 2).unwrap();
+
+    for (parent, name) in [
+        (&jane, "east.janesbakery"),
+        (&bakery, "east.janesbakery.uk.com"),
+    ] {
+        let unsupported = Error::UnsupportedSuborganization(name.parse().unwrap());
+        let message = unsupported.to_string();
+        assert!(message.contains("not supported yet"), "{message}");
+        let unsupported = Err(unsupported);
+        let child = Owner::new(name);
+        let approval = parent.approval(&child, network.last(parent));
+        assert_eq!(network.register(&approval, 3), unsupported, "{name}");
+        for approval in [None, Some(approval.hash())] {
+            let result = network.register(&child.registration(approval), 3);
+            assert_eq!(result, unsupported, "{name}");
+        }
     }
 }
 

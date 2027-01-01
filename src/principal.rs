@@ -9,18 +9,18 @@ use crate::Error;
 const MAX_ORGANIZATION_LENGTH: usize = 253;
 const MAX_PART_LENGTH: usize = 63;
 
-/// The name of an organization or suborganization, such as `janesbakery` or
-/// `east.janesbakery`.
+/// The supply-link ID of an organization or suborganization, such as `janesbakery` or
+/// `janesbakery.uk.com`. It is unique, unlike the name that is shown to users.
 ///
 /// For now, all letters must be lowercase ASCII. This is expected to be relaxed in the
-/// future. A name is one or more parts separated by `.`. Each part has at most 63 lowercase letters, digits and hyphens, and does not
-/// start or end with a hyphen. Parts that start with `xn--`, which stand for non-ASCII
+/// future. An ID is one or more parts separated by `.`. Each part has at most 63 lowercase
+/// letters, digits and hyphens, and does not start or end with a hyphen. Parts that start with `xn--`, which stand for non-ASCII
 /// characters in DNS names, are not allowed.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct OrganizationName(String);
+pub struct OrganizationId(String);
 
-impl OrganizationName {
-    /// The name as text.
+impl OrganizationId {
+    /// The ID as text.
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -34,20 +34,20 @@ impl OrganizationName {
     }
 
     /// Whether this is the given organization or one of its suborganizations.
-    pub fn is_within(&self, name: &str) -> bool {
+    pub fn is_within(&self, organization: &str) -> bool {
         self.0
-            .strip_suffix(name)
+            .strip_suffix(organization)
             .is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
     }
 }
 
-impl fmt::Display for OrganizationName {
+impl fmt::Display for OrganizationId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
     }
 }
 
-impl FromStr for OrganizationName {
+impl FromStr for OrganizationId {
     type Err = Error;
 
     fn from_str(text: &str) -> Result<Self, Error> {
@@ -62,12 +62,13 @@ impl FromStr for OrganizationName {
         if valid {
             Ok(Self(text.to_owned()))
         } else {
-            Err(Error::MalformedOrganizationName)
+            Err(Error::MalformedOrganizationId)
         }
     }
 }
 
-/// The ID of a principal, such as `admin@janesbakery`.
+/// The ID of a principal's account, such as `admin@janesbakery`. It contains the ID of the
+/// organization.
 ///
 /// For now, all letters must be lowercase ASCII. This is expected to be relaxed in the
 /// future. The account name, which is the part before the `@`, has at most 63 characters.
@@ -76,7 +77,7 @@ impl FromStr for OrganizationName {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PrincipalId {
     account: String,
-    organization: OrganizationName,
+    organization: OrganizationId,
 }
 
 impl PrincipalId {
@@ -86,7 +87,7 @@ impl PrincipalId {
     }
 
     /// The part of the ID after the `@`.
-    pub fn organization(&self) -> &OrganizationName {
+    pub fn organization(&self) -> &OrganizationId {
         &self.organization
     }
 

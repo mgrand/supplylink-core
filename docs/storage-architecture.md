@@ -564,6 +564,8 @@ An organization leaves supply-link with a *separation* record, which its recover
   Old signatures stay valid.
 * It is permanent. The organization cannot come back with the same identity, and would have to start
   anew.
+* A parent organization can leave only after each of its suborganizations has left, or the parent
+  has withdrawn its approval.
 * Unfinished business does not prevent it, and is not the concern of supply-link. But the library
   can list the unfinished business of an organization, such as open offers and goods that it still
   owns or holds. This is a rare request and may be slow.
@@ -606,8 +608,6 @@ the design and the steps below.
 * How do nodes send notifications to each other, including to phones that are offline?
 * Two people who make different entries without receipts can compete, such as when anyone may make a
   statement about an object. A false timestamp would then help. Which rule should decide?
-* What happens to the suborganizations of an organization that leaves? The first release supports
-  only two kinds of them (decision 64).
 * How are identifiers written, so that everyone finds the same ones? A model can be written as
   `KM 100` or `KM-100`.
 * How will creating an organization cost money, to limit what bad actors can do?

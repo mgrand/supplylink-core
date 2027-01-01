@@ -31,7 +31,7 @@ the document is signed with the recovery key.
 
 | Field | Required | Value |
 |---|---|---|
-| `organization` | Yes | The organization name, such as `janesbakery` |
+| `organization` | Yes | The ID of the organization, such as `janesbakery` |
 | `recovery_key` | Yes | The recovery public key, which must be the one that signed this document |
 | `admin_key` | Yes | The first administrator public key |
 | `parent_approval` | For suborganizations only | Hash of the parent's `suborganization_approval` |
@@ -41,14 +41,17 @@ the document is signed with the recovery key.
 Made before the suborganization's registration, which refers to it. Signed by the
 parent's administrator.
 
-A new approval replaces any earlier one for the same name, so only the latest can be used.
+Only two kinds of suborganization are supported for now (decision 64): those of `notary`, and IDs
+directly under a domain whose owner gives out names, such as `janesbakery.uk.com`.
+
+A new approval replaces any earlier one for the same ID, so only the latest can be used.
 
 If the suborganization is already registered, an approval is accepted only after an earlier
 one was withdrawn. It then restores the suborganization, with its keys and history.
 
 | Field | Required | Value |
 |---|---|---|
-| `organization` | Yes | The suborganization name, such as `east.janesbakery` |
+| `organization` | Yes | The ID of the suborganization, such as `janesbakery.uk.com` |
 | `recovery_key` | Yes | Hash of the recovery key that the suborganization will use, or of its current one if it is already registered |
 | `previous` | Yes | The parent organization's previous record |
 
