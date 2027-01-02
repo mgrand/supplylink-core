@@ -1449,8 +1449,7 @@ as long as they are fewer than a third.
   nested. Ownership can be transferred at any level. Custody can be transferred only for a logistic
   unit or item that is not inside another logistic unit.
 * A custodian may pack, unpack, and report loss, damage or theft without the owner. Splitting, using
-  up goods and replacing parts need the owner's permission, which can be given in advance. A
-  reported loss changes the quantity only when the owner agrees.
+  up goods and replacing parts need the owner's permission, which can be given in advance.
 * The library accepts the reason that is given for a loss. Others decide whether they trust it.
 * Except for its identity, no business has to share any information.
 * Stock levels can be given exactly, or as more than a number. "In stock" means more than 0.
@@ -1629,8 +1628,10 @@ differently.
 * A fact cannot be corrected, because it happened. It can be followed by another, such as a transfer
   back.
 * The history of goods can branch and come together again. Other histories cannot.
-* The library records a quantity that increases without an explanation, and flags it. It does not
-  refuse it.
+* The library does not refuse a quantity that increases without an explanation.
+* The library keeps no running total of a quantity. It records what each statement says, and
+  applications interpret the history. A loss that a custodian reports is therefore recorded like any
+  other statement, and does not wait for the owner.
 
 ## 68. Gaps in the history of goods, and optional receipts
 
@@ -1655,6 +1656,55 @@ and only the business can judge whether the evidence is worth it.
 * Applications should explain what a business gives up without a receipt. After a key is stolen,
   nobody can show that a statement without a receipt is older than the theft.
 * If goods were reported stolen, a reference from a new history leads to that report.
+
+## 69. Declining a transfer, comments and evidence
+
+* **Date:** 2027-01-01
+* **Status:** Accepted as a direction, but not implemented
+
+### Decision
+* The party that is offered a transfer can **accept** or **decline** it. The party that made the
+  offer can still abort it.
+* Accepting and declining can both include a comment, and supporting evidence such as a photograph.
+* There is no separate statement that goods were delivered. The carrier offers the custody to the
+  recipient when it delivers, which serves the same purpose.
+
+### Reason
+Without a way to decline, a refusal looks the same as silence. An offer of custody already says that
+the carrier wants to hand over the goods, so a second statement would only repeat it.
+
+### Consequences
+* Accepting, declining and aborting the same offer exclude each other. Only the first takes effect.
+* After an offer was declined, a transfer needs a new offer.
+* While the recipient does not respond, the carrier is still recorded as the custodian, next to an
+  open offer.
+
+## 70. Auditing the history of goods
+
+* **Date:** 2027-01-01
+* **Status:** Accepted as a direction, but not implemented
+
+### Decision
+* The library can audit the recorded history of goods. It reports discrepancies and gaps, and the
+  documents that show them.
+* Customers can use this to help them decide whether they trust goods, and the businesses that were
+  involved in getting the goods to them.
+* Businesses can use it to check themselves, and find out where they have not recorded their supply
+  chain history correctly.
+* The library records statements even if they do not fit the history, such as bread that was baked
+  with flour whose transfer was never accepted. An audit finds them.
+* An audit reports what it found and what it could not check. It gives no grade, and does not say
+  who can be trusted.
+
+### Reason
+The purpose of recording transfers is to track and trace goods. A merchant accepts transfers because
+a clear record of where goods came from makes customers trust what the merchant sells. The record is
+only useful for this if people can check it easily.
+
+### Consequences
+* An audit may have to add up quantities. It does this only when someone asks, and the result is not
+  stored or treated as the true quantity.
+* All applications find the same discrepancies, but can judge them differently.
 
 ## Open Questions
 These have not been decided. Each will become a numbered entry when it is.

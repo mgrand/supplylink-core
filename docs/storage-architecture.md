@@ -1,7 +1,7 @@
 # Storage Architecture
 
 * **Date:** 2026-12-27, last updated 2027-01-01
-* **Status:** Proposal. The direction is agreed (decisions 59 to 67 in
+* **Status:** Proposal. The direction is agreed (decisions 59 to 70 in
   [`architecture-decisions.md`](architecture-decisions.md)), but none of it is implemented, and
   the open issues at the end are not settled.
 
@@ -249,10 +249,8 @@ business. Both are then recorded, and the only question is their order:
 If the same portion is sold to two buyers, the first transfer therefore takes effect. The second one
 transfers something that the seller no longer had.
 
-The library does not make numbers add up. It can find discrepancies and flag them, and it shows who
-signed what. Examples are more flour used than there was, a box that is on two pallets, and goods
-that were used after they had been sold. It has no opinion about what this means. Applications and
-people draw the conclusions.
+The library does not make numbers add up, and keeps no running total of a quantity. It records
+history, and applications interpret it.
 
 The history of goods can therefore branch. The next entry refers to all the newest entries that its
 author knows, which brings the branches together again.
@@ -278,6 +276,33 @@ one:
 
 * A transfer with a receipt comes before one without.
 * After a key is stolen, nobody can show that a statement without a receipt is older than the theft.
+
+### Audits
+The reason to record transfers is to track and trace goods. The library can audit this history
+(decision 70), for two kinds of user:
+
+* **Customers** decide whether they trust goods, and the businesses that handled them.
+* **Businesses** find out where they have not recorded their own history correctly.
+
+These are examples of what an audit can find:
+
+| Finding | Example |
+|---|---|
+| Someone used, split or offered goods that they did not own or hold, according to the records | Jane bakes with flour whose transfer she never accepted |
+| More left a portion than was in it | 60 kg were used from a portion of 50 kg |
+| A quantity increased without an explanation | A count found 20 kg more |
+| Statements exclude each other | A box is on two pallets, or was sold twice |
+| An offer has been open for a long time, or was declined | Nobody acknowledged a delivery |
+| The history has a gap | The goods came from outside supply-link |
+| The evidence is weak | A statement has no receipt, and its key was later stolen |
+| Something could not be checked | A document could not be found |
+
+* Each finding names the documents that show it, and who signed them.
+* An audit gives no grade. Applications and people decide what a finding means.
+* Quantities are added up only for the audit, and only if they have the same unit. The result is not
+  stored.
+* The last kind of finding is important. Otherwise an incomplete history could look like a clean
+  one.
 
 ### Logistic Units
 *Logistic unit* is a term of GS1: any composition of items for transport or storage that must be
@@ -308,27 +333,38 @@ its owner and custodian.
 | Action | May a custodian do it without the owner? |
 |---|---|
 | Pack and unpack | Yes |
-| Report loss, damage or theft | Yes. The report is visible at once, but the quantity changes only when the owner agrees |
+| Report loss, damage or theft | Yes |
 | Split a portion, use up goods, or replace a part | Only with the owner's permission, which can be given in advance |
 
-A transfer of custody or ownership has two steps. One party offers it. Then either the other
-party accepts it, or the first party aborts it. For example, a seller sends an object to a buyer
-with a carrier:
+A transfer of custody or ownership starts with an offer, which ends in one of three ways:
+
+| | Who does it | Can include |
+|---|---|---|
+| **Accept** | The party that is offered the transfer | A comment, and evidence such as a photograph |
+| **Decline** | The party that is offered the transfer | The same |
+| **Abort** | The party that made the offer | |
+
+Only accepting changes the owner or custodian. After the other two, a transfer needs a new offer.
+For example, a seller sends an object to a buyer with a carrier:
 
 | Step | Owner | Custodian |
 |---|---|---|
 | The seller creates the object | Seller | Seller |
 | The seller offers custody to the carrier, which accepts at pickup | Seller | Carrier |
 | The seller offers ownership to the buyer | Seller | Carrier |
-| The carrier offers custody to the buyer, who accepts at delivery | Seller | Buyer |
+| The carrier offers custody at delivery, and the buyer accepts | Seller | Buyer |
 | The buyer accepts ownership | Buyer | Buyer |
 
 Accepting custody and ownership separately is the norm. A buyer can then accept custody, inspect
 the goods, and accept ownership afterward.
 
-Custody, ownership, open offers and changes of the quantity share one key in the index, because
-their order matters. An acceptance and an abort of the same offer exclude each other, so only one of
-them can take effect.
+Custody, ownership, open offers and statements about the quantity share one key in the index,
+because their order matters. Accepting, declining and aborting the same offer exclude each other, so
+only one of them can take effect.
+
+There is no separate statement that goods were delivered. The carrier's offer of custody serves this
+purpose. If the recipient does not respond, the offer stays open and the carrier is still recorded
+as the custodian.
 
 ### Evidence of Possession
 An offer can require evidence that the other party has the goods:
@@ -352,7 +388,7 @@ organization name.
 
 All of the competing entries are kept. Most statements about goods do not compete, because each one
 records something that may have happened (see "Facts and Assertions"). Only transfers that exclude
-each other do, and an acceptance and an abort of the same offer. Each node chooses the winner
+each other do, and different answers to the same offer. Each node chooses the winner
 itself:
 
 | Competing entries | Winner |
@@ -575,7 +611,7 @@ every result.
 |---|---|---|
 | Identifier | Finding the documents about an object | Yes |
 | Lot or other source | Recalls: where did it go? | No |
-| Party and time | Recalls: what was in the same place? Also the unfinished business of an organization | No |
+| Party and time | Recalls: what was in the same place? Also the unfinished business of an organization, and audits of itself | No |
 | Name of a business | Suggestions when people enter data, and claiming names | Yes |
 | Type of goods | Discovery | Not decided |
 
@@ -685,8 +721,9 @@ design and the steps below.
 * Which documents describe goods, which kinds of statement are there, and what is the rule for
   each?
 * Which kinds of document need a receipt? Those about goods do not (decision 68).
-* How does a recipient refuse goods, and how does a carrier record a delivery that nobody
-  acknowledges (C8 in [`use-cases.md`](use-cases.md))?
+* Where is evidence such as a photograph stored, and how large may it be? Documents are public and
+  kept forever, but a photograph can show people or private places.
+* How far back does an audit go, and what does it cost on a phone?
 * Are there cases where custody and ownership must be accepted together?
 * What happens when goods are lost or stolen, or a custodian disappears? Nobody is then there to
   offer a transfer.
