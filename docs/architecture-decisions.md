@@ -1716,6 +1716,31 @@ only useful for this if people can check it easily.
 * All applications find the same discrepancies, but can judge them differently.
 * Reputation management will probably use some of the audit features later.
 
+## 71. The library enables, and applications act and interpret
+
+* **Date:** 2027-01-01
+* **Status:** Accepted as a direction, but not implemented
+
+### Decision
+* The library records history, and provides what applications need to search, trace and audit it,
+  and to send notices. Applications decide when to do this, including any schedule, and they
+  interpret the results.
+* **Recalls:** anyone can publish one. Applications decide whether it is credible.
+* Businesses can search for recalls. The issuer of a recall can send notices to the businesses that
+  the goods can be traced to.
+* **Inventory counts:** the library can store their results. Applications interpret them, for
+  example to conclude that nothing of a certain lot is left in a silo.
+
+### Reason
+Different applications have different needs, and the library cannot check the real world. This
+extends the rule of decision 67 from discrepancies to everything that the library does with goods.
+
+### Consequences
+* The library has no background tasks for recalls or audits, and no rules about which statements to
+  believe.
+* It must give applications the facts that they need to judge, such as how the signer of a recall is
+  related to the goods.
+
 ## Open Questions
 These have not been decided. Each will become a numbered entry when it is.
 
@@ -1741,6 +1766,9 @@ These have not been decided. Each will become a numbered entry when it is.
 * How can nodes with different versions of Unicode agree about data that contains recently added
   characters (decision 57)? This must be settled before the first release.
 * How does a node find newer documents that refer to a document it already has?
+* Should there be one operation for tracing goods, with a parameter for the direction, or one for
+  tracing forward and another for tracing backward? This depends on how many parameters apply to
+  only one direction. We do not know this until the documents for goods have been designed.
 * How is support for a new signature algorithm delivered to nodes without a complete
   software upgrade, and how is the new code trusted (decision 15)?
 

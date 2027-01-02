@@ -3,11 +3,11 @@
 * **Date:** 2027-01-01
 * **Status:** Draft. It applies the planned design in
   [`storage-architecture.md`](storage-architecture.md) to real situations, to find out what is
-  missing. What is decided is in decisions 61 to 70 in
+  missing. What is decided is in decisions 61 to 71 in
   [`architecture-decisions.md`](architecture-decisions.md). The documents for goods do not exist
   yet.
 
-Eight use cases are described in full, and the rest are short.
+Nine use cases are described in full, and the rest are short.
 Problems have numbers such as P1, and are listed [at the end](#problems-found).
 
 ## How Goods Are Identified
@@ -35,7 +35,7 @@ answer is that a sack came from one of the batches of a certain day or of severa
 | Group | Use cases |
 |---|---|
 | **A. Joining and leaving** | **A1**, A2, A3, A4, A5 |
-| **B. Finding partners** | B1, B2, B3 |
+| **B. Finding partners** | **B1**, B2, B3 |
 | **C. Selling and delivering** | C1, C2, **C3**, C4, C5, C6, C7, **C8** |
 | **D. Splitting** | D1, D2, D3 |
 | **E. Combining** | **E1**, **E2**, **E3**, E4 |
@@ -109,22 +109,57 @@ The mill wants to know what it still has to do, for example before it leaves sup
 
 ## B. Finding Partners
 
-### B1. Finding a supplier
-Jane needs organic flour and looks for mills within 100 km.
+The answers in this group are proposals. Nothing about finding partners is decided yet, except that
+buyers and sellers can advertise themselves and discover each other.
 
-* This needs a description of products that everyone uses in the same way. (P5)
-* It needs a search by type of product and place. The index can only find a known key. (P6)
-* Jane does not know these mills. What others say about them can help, but reputation is planned for
-  a later release.
+### B1. Finding a supplier
+**People:** Jane, who needs organic flour from a mill within 100 km. A mill that she does not know.
+
+| Step | What happens | Documents |
+|---|---|---|
+| 1 | The mill advertises organic flour, with a description, categories, the area that it delivers to, and a date when the advertisement ends | Advertisement, index entry |
+| 2 | Jane searches for a category and a place | |
+| 3 | Servers return the advertisements that fit, and Jane's application checks the signatures | |
+| 4 | The application shows facts about each mill, such as how long it has been registered and how many transfers others have accepted from it. Jane can audit its goods (F6) | |
+| 5 | Jane contacts the mill | Inquiry, or a telephone call |
+| 6 | They agree, and the mill delivers as in C3 | |
+
+Jane can also find a mill without any advertisement. If she likes the bread of another bakery, its
+history may show where the flour came from. Some businesses will therefore not share their
+suppliers, which is their choice.
+
+**What works:** advertisements are signed documents like all others. Only the mill can replace its
+own.
+
+**Problems:**
+* Everyone must describe products in the same way. Several classifications exist, and no single one
+  will suit everyone. A category can be stored like an identifier: the name of the classification
+  and a code as plain text. An advertisement can have several. (P5)
+* The index finds only known keys. A search by category and place needs another secondary index on
+  the servers. (P6)
+* Advertisements cost nothing, so there can be too many, or false ones. A date when each ends
+  removes old ones. Servers can limit how many they keep for each business, and applications can
+  filter. (P6)
+* A search for words in the description is much harder than one for a category, especially in
+  several languages. It could be left to separate search services. (P6)
+* Servers see what Jane searches for.
+* An inquiry needs a way to reach the mill, as does a recall notice. (P24)
+* Nothing shows that "organic" is true. A certificate would be a statement by another business about
+  the mill. (P25)
 
 ### B2. Finding customers
-A mill advertises that it sells organic flour. This is the other side of B1, with the same problems.
+A mill looks for bakeries. It can advertise as in B1. Jane can also advertise that she is *looking
+for* flour, and the mill searches for that. The same kind of document serves both, and says whether
+something is offered or wanted.
 
-* Advertisements cost nothing, so there can be too many, or false ones. (P6)
+* Mills could send inquiries to every bakery that they find. Applications need a way to limit
+  unwanted messages. (P24)
 
 ### B3. Finding other partners
-Jane looks for a carrier with refrigerated vehicles. The search is for a service and not for a
-product, so the description of products is not enough. (P5)
+Jane looks for a carrier with refrigerated vehicles. The same kind of document works, if the
+classification includes services. (P5)
+
+* The area matters more than for goods: where the carrier collects, and where it delivers.
 
 ## C. Selling and Delivering
 
@@ -278,8 +313,8 @@ the time. Sacks from different lots can also be mixed in a warehouse.
 
 * What comes out can contain either lot. It is a portion that lists both as possible sources. A
   recall of one lot then says that the portion *may* contain it.
-* A silo that is never empty keeps old sources forever. The mill needs a way to say that a lot can
-  no longer be in it. (P13)
+* A silo that is never empty seems to keep old sources forever. The mill can record the result of an
+  inventory count, such as that nothing of lot 4711 is left. The application interprets this. (P13)
 
 ## E. Combining
 Goods are combined in two ways: they are packed together, or they are used in production.
@@ -461,24 +496,26 @@ A shop, which bought the bread.
 name the new portions. The search can therefore go forward, one portion at a time.
 
 **Problems:**
-* The bread has Jane's own lot number `0101`. The shop sees nothing that mentions lot 4711. Either
-  the shop's node regularly follows its goods back and looks for recalls, or someone tells the shop.
-  (P23)
-* A recall must reach phones that are not used for days. (P23)
+* The bread has Jane's own lot number `0101`, and the shop sees nothing that mentions lot 4711. The
+  shop's application can trace its goods back and search for recalls. The mill's application can
+  also send notices to everyone that the goods can be traced to. Each application decides when to do
+  this. (P23)
+* A notice must reach phones that are not used for days. (P24)
 * The search for a lot, or for a custodian and a time, needs secondary indexes. Recalls are not
   common, so it may be slow. (P19)
 * The search stops where someone did not record a split or production, or where goods left
   supply-link. The result must show these places, because people have to continue there. (P12)
-* A silo that is never empty makes everything from it *possible* forever. (P13)
-* Anyone could publish a false recall to ruin a competitor. The library can show how the signer is
-  related to the goods: the producer, an earlier or present owner or custodian, or nobody who ever
-  had them. Applications can then decide what to show. (P17)
+* Everything from a silo that is never empty is *possible*. The library also returns the inventory
+  counts, so that the application can rule out some of it. (P13)
+* Anyone can publish a recall, even a false one to ruin a competitor. Applications decide whether it
+  is credible. The library can tell them how the signer is related to the goods: the producer, an
+  earlier or present owner or custodian, or nobody who ever had them. (P17)
 * A public authority may order a recall without ever having had the goods. Nothing shows that an
-  identity belongs to an authority. (P17)
+  identity belongs to an authority. (P25)
 * If the mill was wrong, it withdraws the recall. Both stay visible.
 
-### One Operation for Many Use Cases
-F2, F3, F4, F6 and F7 all follow the links between goods. They could share one operation, a *trace*:
+### Tracing in Several Use Cases
+F2, F3, F4, F6 and F7 all follow the links between goods:
 
 | Use case | Direction | What is done with the result |
 |---|---|---|
@@ -487,8 +524,9 @@ F2, F3, F4, F6 and F7 all follow the links between goods. They could share one o
 | F4 Where did it go? | Forward | The present owners and custodians are listed |
 | F6 and F7 Audits | Backward | It is checked for discrepancies and gaps |
 
-Its parameters would be the goods to start from, the direction, and limits such as a period or a
-number of steps. It would always report where it stopped, and why. This is a proposal.
+Every trace needs the goods to start from, and limits such as a period or a number of steps. It
+always reports where it stopped, and why. Whether there is one operation or one for each direction
+is open, and depends on how many parameters apply to only one of them.
 
 ### F5. Is this item genuine?
 A customer scans the label on an expensive mixer before buying it. The index shows who made it, who
@@ -615,25 +653,27 @@ only first ideas.
 | P2 | A new business must pay before it has an identity | A1 | Open | Part of the economic model |
 | P3 | A business could not leave | A2 | Decided | A separation record (decision 62) |
 | P4 | Nobody can act for a business that disappeared | A3 | Decided | Not the concern of supply-link |
-| P5 | Products and services are not described | B1, B3 | Partly decided | A description, a category and any codes, such as a PLU code (decision 65). Common categories are needed for discovery. Services separately |
-| P6 | The index finds only known keys | B1, B2 | Open | Search services, as part of discovery |
+| P5 | Products and services are not described | B1, B3 | Partly decided | A description, a category and any codes, such as a PLU code (decision 65). Proposal: a category is the name of a classification and a code |
+| P6 | The index finds only known keys | B1 | Open | A secondary index for category and place. Advertisements end by themselves |
 | P7 | Anyone can publish false statements about an identifier that they have seen | C1 | Decided | Each item has its own history, and the library shows who created it |
 | P8 | Identifiers need context, and are written in different ways | C2, C3 | Decided | A type and a plain string, with the context in other fields. The search ignores small differences (decision 65) |
 | P9 | Statements that are made at the same time can contradict each other | C3, E1, E2, E4 | Decided | All are recorded in an order. An audit finds discrepancies, and applications judge them (decisions 67 and 70) |
 | P10 | What may a custodian do without the owner? | C3, C6, E2, E4, G2, G4 | Decided | Pack, unpack and report. Everything else needs permission (decision 61) |
 | P11 | Phones must exchange documents without a connection | C5 | Open | A direct connection, such as Bluetooth. This may belong in the applications |
 | P12 | Businesses that do not take part or do not share leave gaps | C7, F2, F3, F4 | Decided | Assertions that goods left supply-link, or came from outside (decision 68) |
-| P13 | A mixture keeps old sources forever | D3, F3, F4 | Open | An assertion by the owner that a source is used up, such as when a silo was emptied |
+| P13 | A mixture keeps old sources forever | D3, F3, F4 | Decided | Inventory counts are recorded, and applications interpret them (decision 71) |
 | P14 | The owner or custodian of a part is found through the whole | C8, E1, E3 | Open | The library follows the links, up to a limit |
 | P15 | Quantities cannot be checked against reality | E2, G2, G5, G6 | Decided | The library records them and keeps no total. An audit finds discrepancies (decisions 67 and 70) |
 | P16 | Shared places and stock levels are public | F1, G1 | Decided | Sharing is optional, and can be less exact |
-| P17 | A false recall or a rumor can do harm | F3, F4 | Open | Show how the signer is related to the goods. Applications decide what to show |
+| P17 | A false recall or a rumor can do harm | F3, F4 | Decided | Anyone can publish a recall, and applications decide whether it is credible (decision 71) |
 | P18 | A statement without a receipt is doubtful after a theft | H1 | Decided | Receipts are optional for goods, and applications explain the risk (decision 68) |
 | P19 | Some searches start from a party, a lot, a place or a time | A5, F3, F4, F6, F7 | Partly decided | Secondary indexes, which may be slow. Places are often not recorded |
 | P20 | If a recipient does not respond, nobody can tell why | C8 | Decided | A recipient can decline, with a comment and evidence. Without an answer, the offer stays open (decision 69) |
 | P21 | Someone uses goods that they do not own or hold, according to the records | C8 | Decided | The statement is recorded, and an audit finds it (decision 70) |
 | P22 | An audit can be large, and some documents may be missing | F6 | Partly decided | The parameters set the scope (decision 70). The report says what was not checked |
-| P23 | Owners may not learn of a recall, because their goods have another lot number | F4 | Open | Nodes regularly follow their own goods back and look for recalls |
+| P23 | Owners may not learn of a recall, because their goods have another lot number | F4 | Decided | Businesses can search for recalls, and issuers can send notices (decision 71) |
+| P24 | A notice or inquiry must reach a business that may be offline, without allowing floods of messages | B1, B2, F4 | Open | See the questions about notices in the storage architecture |
+| P25 | Nothing shows that a business is certified, or is a public authority | B1, F4 | Open | Statements by one business about another, which may belong to reputation management |
 
 Privacy laws may add more problems. They must be studied before the documents for goods are
 designed.

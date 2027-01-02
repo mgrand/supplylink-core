@@ -1,7 +1,7 @@
 # Storage Architecture
 
 * **Date:** 2026-12-27, last updated 2027-01-01
-* **Status:** Proposal. The direction is agreed (decisions 59 to 70 in
+* **Status:** Proposal. The direction is agreed (decisions 59 to 71 in
   [`architecture-decisions.md`](architecture-decisions.md)), but none of it is implemented, and
   the open issues at the end are not settled.
 
@@ -252,7 +252,8 @@ If the same portion is sold to two buyers, the first transfer therefore takes ef
 transfers something that the seller no longer had.
 
 The library does not make numbers add up, and keeps no running total of a quantity. It records
-history, and applications interpret it.
+history, and applications interpret it. Applications also decide when to search, trace or audit
+(decision 71).
 
 The history of goods can therefore branch. The next entry refers to all the newest entries that its
 author knows, which brings the branches together again.
@@ -720,7 +721,8 @@ design and the steps below.
   has to fill them.
 * How do buyers and sellers advertise and find each other, how are types of goods described, and how
   is spam limited?
-* How do nodes send notifications to each other, including to phones that are offline?
+* How do nodes send notices to each other, including to phones that are offline? Recalls and
+  inquiries to possible partners need this (F4 and B1 in [`use-cases.md`](use-cases.md)).
 * Which types of identifier are common, what does each refer to, and who publishes the list?
 * How are names of businesses collected and compared, and how do phones get the ones that they need?
 * How will creating an organization cost money, to limit what bad actors can do?
@@ -729,7 +731,6 @@ design and the steps below.
 * Which kinds of document need a receipt? Those about goods do not (decision 68).
 * How large may a photograph be, and which formats are allowed? Who pays for storing it?
 * What does an audit with a large scope cost on a phone?
-* How do the owners of goods learn of a recall (F4 in [`use-cases.md`](use-cases.md))?
 * Are there cases where custody and ownership must be accepted together?
 * What happens when goods are lost or stolen, or a custodian disappears? Nobody is then there to
   offer a transfer.
