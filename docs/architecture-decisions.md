@@ -1605,18 +1605,23 @@ goods.
   Examples are a split, and a transfer that the other party has accepted.
 * An **assertion** is something that a business records and supply-link cannot verify. Examples are
   the first quantity of a portion, goods that were used up, and a loss.
-* Changes of a quantity add up, even if they were made at the same time. None of them is lost.
-* Only one of several transfers that exclude each other can take effect: the one with the earliest
-  receipt.
-* The library shows contradictions, such as a quantity below zero, and who signed each statement. It
-  does not decide who is wrong.
+* Documents record history. If two statements are made at the same time, both are recorded. The only
+  question is their order.
+* A notary decides the order of the receipts that it issues, and the receipts record this order.
+* If several transfers exclude each other, the one with the earliest receipt comes first. The others
+  then transfer something that their signer no longer had.
+* The library does not make numbers add up. It can find discrepancies and flag them, such as more
+  flour used than there was, and it shows who signed each statement.
+* The library has no opinion about what a discrepancy means. Applications and people draw the
+  conclusions.
 * Nothing is erased. A business can correct only its own assertions, with a new document that refers
   to the old one. Others can add assertions that disagree.
 
 ### Reason
 If two people record something at the same time, both things may really have happened. Ignoring one
-of them would make the records wrong. Supply-link cannot check the real world, so people must judge
-contradictions between assertions.
+of them would make the records wrong. Supply-link cannot check the real world, so it cannot know
+which statement is wrong. Different applications may also need to judge the same discrepancy
+differently.
 
 ### Consequences
 * That a business made an assertion is itself a fact, and a receipt shows by when. Whether it is
@@ -1624,6 +1629,32 @@ contradictions between assertions.
 * A fact cannot be corrected, because it happened. It can be followed by another, such as a transfer
   back.
 * The history of goods can branch and come together again. Other histories cannot.
+* The library records a quantity that increases without an explanation, and flags it. It does not
+  refuse it.
+
+## 68. Gaps in the history of goods, and optional receipts
+
+* **Date:** 2027-01-01
+* **Status:** Accepted as a direction, but not implemented
+
+### Decision
+* A business can record that goods **left supply-link**, because it gave them to someone who does
+  not take part. It can say who that was, but does not have to.
+* A business can record that goods **came from outside**. This starts a new history. It can refer to
+  an older history that the business believes to be that of the same goods.
+* Both are assertions. Applications show such a reference as a gap, and not as a proven connection.
+* Receipts are always optional for documents about goods.
+* A transfer with a receipt comes before one without. If none of the transfers that exclude each
+  other has a receipt, the library flags this and does not choose one.
+
+### Reason
+At first, most businesses will not use supply-link, so gaps are normal. Receipts will cost money,
+and only the business can judge whether the evidence is worth it.
+
+### Consequences
+* Applications should explain what a business gives up without a receipt. After a key is stolen,
+  nobody can show that a statement without a receipt is older than the theft.
+* If goods were reported stolen, a reference from a new history leads to that report.
 
 ## Open Questions
 These have not been decided. Each will become a numbered entry when it is.
@@ -1693,8 +1724,8 @@ All of these must be done before the core library is released for the first time
 ## To Do
 These tasks have no planned date, except where a place in the order is given.
 
-* The next task: solve the problems that [`use-cases.md`](use-cases.md) shows, and complete the use
-  cases. This comes before implementing decisions 59 and 60.
+* The next task: work through the use cases in [`use-cases.md`](use-cases.md) in detail, and solve
+  the problems that they show. This comes before implementing decisions 59 and 60.
 * Find out how privacy laws such as the GDPR affect the design, before the documents for goods are
   designed. Documents are public, copied to many servers, and never deleted. This may conflict with
   a right to have personal data erased, and the name of a sole trader can be personal data.

@@ -236,22 +236,48 @@ Documents about goods contain two kinds of statement (decision 67):
 A fact can depend on an assertion. A split of 1,000 kg into 950 kg and 50 kg is a fact, but nobody
 except the mill knows whether there were 1,000 kg.
 
-Two statements can be made at the same time, such as on two phones of one business. What happens
-then does not depend on whether they are facts or assertions:
+Documents record history. Two statements can be made at the same time, such as on two phones of one
+business. Both are then recorded, and the only question is their order:
 
-* **Changes of a quantity add up.** If Jane has 50 kg of flour, uses 30 kg and sells 10 kg at the
-  same time, 10 kg are left. If she uses 30 kg and sells 30 kg, the result is less than zero.
-* **Transfers can exclude each other.** Only one takes effect, such as when the same portion is sold
-  to two buyers.
-* **Contradictions are shown.** Examples are a quantity below zero, a box that is on two pallets,
-  and goods that were used after they had been sold. The library shows who signed what, and does not
-  decide who is wrong.
+| Situation | Order |
+|---|---|
+| One statement refers to the other | The one that it refers to came first |
+| Both have receipts | The order of the receipts |
+| Only one of two transfers that exclude each other has a receipt | The one with the receipt comes first |
+| Anything else | Unknown. The library says so, and does not choose |
+
+If the same portion is sold to two buyers, the first transfer therefore takes effect. The second one
+transfers something that the seller no longer had.
+
+The library does not make numbers add up. It can find discrepancies and flag them, and it shows who
+signed what. Examples are more flour used than there was, a box that is on two pallets, and goods
+that were used after they had been sold. It has no opinion about what this means. Applications and
+people draw the conclusions.
 
 The history of goods can therefore branch. The next entry refers to all the newest entries that its
 author knows, which brings the branches together again.
 
 Selling part of a portion is a split and then a transfer. The new portion exists as soon as it is
 split, and belongs to the seller until the buyer accepts the transfer.
+
+### Gaps
+Many businesses will not use supply-link, so the history of goods can have gaps. Two assertions
+describe them (decision 68):
+
+* **Left supply-link:** the goods were given to someone who does not take part. The name can be
+  given or left out.
+* **Came from outside:** this starts a new history. It can refer to an older history of what seem to
+  be the same goods, for example because the label is the same.
+
+Nobody can verify such a reference, so applications show it as a gap. It is easier to believe if the
+older history says that the goods left.
+
+### Receipts for Goods
+Receipts are always optional for goods. Applications should explain what a business gives up without
+one:
+
+* A transfer with a receipt comes before one without.
+* After a key is stolen, nobody can show that a statement without a receipt is older than the theft.
 
 ### Logistic Units
 *Logistic unit* is a term of GS1: any composition of items for transport or storage that must be
@@ -324,18 +350,19 @@ Servers do not all receive entries at the same moment. Two entries can therefore
 entry before either is known everywhere. Two notaries can also create the first entry for the same
 organization name.
 
-All of the competing entries are kept. Changes of a quantity do not compete, because they add up.
-For all others, each node chooses the winner itself:
+All of the competing entries are kept. Most statements about goods do not compete, because each one
+records something that may have happened (see "Facts and Assertions"). Only transfers that exclude
+each other do, and an acceptance and an abort of the same offer. Each node chooses the winner
+itself:
 
 | Competing entries | Winner |
 |---|---|
 | The invalidation of a key, and another key change | The invalidation, because that is safer |
 | Others with receipts, such as names and transfers | The one with the earliest receipt |
+| A transfer with a receipt, and one without | The one with the receipt |
+| Transfers without any receipts | None. The library flags the contradiction |
 | Entries by the same identity without receipts, such as schemas | The one with the latest timestamp |
 | Still equal | The one with the lowest hash |
-
-For goods, entries compete only if they exclude each other, such as two transfers of the same
-portion.
 
 The choice depends only on the signed contents, and never on the order in which entries arrived.
 Nodes that have the same entries always choose the same winner, and it can change only when an
@@ -617,8 +644,8 @@ An organization leaves supply-link with a *separation* record, which its recover
   owns or holds. This is a rare request and may be slow.
 
 ## Order of Work
-The next step is to solve the problems that [`use-cases.md`](use-cases.md) shows. This can change
-the design and the steps below.
+The next step is to work through [`use-cases.md`](use-cases.md) in detail. This can change the
+design and the steps below.
 
 1. The `HashDocumentMap` and `DocumentIndex` traits, with versions that use `redb`. The traits
    allow for competing entries, selective storage and numbered changes from the start, because these
@@ -652,16 +679,14 @@ the design and the steps below.
 * How do buyers and sellers advertise and find each other, how are types of goods described, and how
   is spam limited?
 * How do nodes send notifications to each other, including to phones that are offline?
-* Two people who make different entries without receipts can compete, such as when anyone may make a
-  statement about an object. A false timestamp would then help. Which rule should decide?
 * Which types of identifier are common, what does each refer to, and who publishes the list?
 * How are names of businesses collected and compared, and how do phones get the ones that they need?
 * How will creating an organization cost money, to limit what bad actors can do?
 * Which documents describe goods, which kinds of statement are there, and what is the rule for
   each?
-* Which kinds of document do not need a receipt? An acceptance contains the hash of what came
-  before it, so the next party confirms that the earlier statements existed. The newest statement
-  has no such witness yet.
+* Which kinds of document need a receipt? Those about goods do not (decision 68).
+* How does a recipient refuse goods, and how does a carrier record a delivery that nobody
+  acknowledges (C8 in [`use-cases.md`](use-cases.md))?
 * Are there cases where custody and ownership must be accepted together?
 * What happens when goods are lost or stolen, or a custodian disappears? Nobody is then there to
   offer a transfer.

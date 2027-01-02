@@ -3,11 +3,11 @@
 * **Date:** 2027-01-01
 * **Status:** Draft. It applies the planned design in
   [`storage-architecture.md`](storage-architecture.md) to real situations, to find out what is
-  missing. What is decided is in decisions 61 to 67 in
+  missing. What is decided is in decisions 61 to 68 in
   [`architecture-decisions.md`](architecture-decisions.md). The documents for goods do not exist
   yet.
 
-Five use cases are described in full, because most of the others build on them. The rest are short.
+Six use cases are described in full, and the rest are short.
 Problems have numbers such as P1, and are listed [at the end](#problems-found).
 
 ## How Goods Are Identified
@@ -36,7 +36,7 @@ answer is that a sack came from one of the batches of a certain day or of severa
 |---|---|
 | **A. Joining and leaving** | **A1**, A2, A3, A4, A5 |
 | **B. Finding partners** | B1, B2, B3 |
-| **C. Selling and delivering** | C1, C2, **C3**, C4, C5, C6, C7 |
+| **C. Selling and delivering** | C1, C2, **C3**, C4, C5, C6, C7, **C8** |
 | **D. Splitting** | D1, D2, D3 |
 | **E. Combining** | **E1**, **E2**, **E3**, E4 |
 | **F. Track and trace** | F1, F2, F3, F4, F5 |
@@ -164,8 +164,8 @@ and the serial number, which together identify it.
 | 6 | Jane checks the flour and accepts the ownership | Acceptance |
 
 **What works:** transfers need no change, because J has one owner and one custodian. The split is in
-the histories of both M and J, so it can be followed in both directions. Everyone can check that the
-quantities of a split add up.
+the histories of both M and J, so it can be followed in both directions. The library can flag a
+split whose quantities do not add up.
 
 **Problems:**
 * The sacks have no identifiers of their own. When the flour arrives, Jane finds the portion through
@@ -215,10 +215,56 @@ The mill delivers to a shop that does not take part, which sells to a restaurant
 
 * Nobody has to share information. A business that takes part can also keep a transfer to itself.
   The next buyer then sees an owner who is not the seller, and has to ask. (P12)
-* The mill needs a statement such as "handed to someone outside supply-link". Nobody confirms it.
-  (P12)
-* The restaurant sees the original label. May it continue the history of this portion, although
-  nobody offered it a transfer? (P12)
+* The mill can record that the flour left supply-link. Nobody confirms this. (P12)
+* The restaurant starts a new history for flour that came from outside. If it recognizes the
+  original label, it can refer to the older history. Applications show this as a gap. (P12)
+
+### C8. The recipient does not respond
+**People:** the mill, the carrier and Jane, as in C3. Jane neither acknowledges the delivery nor
+accepts the transfers.
+
+| Step | What happens | Documents |
+|---|---|---|
+| 1 | The mill offers Jane the ownership of portion J, and the carrier has the custody | Offer |
+| 2 | The carrier arrives at the bakery, and offers Jane the custody | Offer |
+| 3 | The carrier leaves the flour there, and records the delivery | Delivery assertion |
+| 4 | Jane does nothing | |
+
+The records look the same in all of these cases:
+
+| What really happened | What may follow |
+|---|---|
+| Jane was busy, or forgot | She accepts later |
+| Jane does not use supply-link, or has stopped using it | She never accepts |
+| Jane refuses the flour because it is wet | The carrier takes it back, or there is a dispute |
+| The flour was left with a neighbor, or at the wrong address | The carrier looks for it |
+| The carrier never delivered it | Jane is right not to accept |
+
+**What works:** nothing false is recorded as a fact. The mill is still the owner and the carrier is
+still the custodian, because no transfer was accepted. Both offers stay open, and everyone who can
+see them can also see how old they are.
+
+**Problems:**
+* Silence does not show the reason. Jane needs a way to decline an offer and say why. So far, only
+  the party that made an offer can end it. (P20)
+* The carrier is still shown as the custodian of goods that it may no longer have. Its delivery
+  assertion can be shown next to this, but does not change the custodian. Otherwise a carrier could
+  get rid of its responsibility for lost goods by itself. (P20)
+* The assertion can refer to evidence, such as the hash of a photograph or of a signature on paper.
+  A receipt for it shows that the carrier did not invent it weeks later.
+* Whether silence counts as acceptance depends on the contract and the law. The library does not
+  decide this.
+* Jane may accept a week later. The time of the acceptance is then not that of the delivery. She can
+  say when she received the flour, which is an assertion. (P20)
+* Jane may accept the custody, but never the ownership. The mill then stays the owner of flour that
+  was eaten long ago.
+* Jane may bake with the flour without having accepted anything. Her production statement uses a
+  portion that, according to the records, she neither owns nor holds. Is it recorded and flagged, or
+  refused? (P21)
+* If the mill aborts its offer because it heard nothing, Jane can no longer accept. The mill has to
+  make a new offer.
+* If a warehouse does not respond for a whole pallet, this affects every box on it. According to
+  the records, the warehouse does not hold any of them, so it cannot pass them on. (P14)
 
 ## D. Splitting
 
@@ -303,8 +349,8 @@ bread to the flour, and from the flour to the bread.
 
 **Problems:**
 * One statement changes several histories: flour, yeast and bread. If Jane's second phone sells some
-  of the flour at the same time, both count. If there was not enough for both, the library shows a
-  quantity below zero. (P9)
+  of the flour at the same time, both statements are recorded. If there was not enough for both, the
+  library flags this. (P9)
 * Nobody can check that 30 kg of flour make 60 loaves. Jane could hide a loss, or add flour from
   another source. (P15)
 * The water, and perhaps the yeast, has no portion. The statement must be able to name something
@@ -440,16 +486,17 @@ Ten mixers are stolen from the dealer, who reports each one as stolen.
 Fuel evaporates, and grain dries. The quantity becomes smaller although nothing is wrong. Scales are
 not exact either.
 
-* A buyer may measure 49.8 kg instead of 50 kg. Each product needs its own tolerance, or people will
-  see warnings all the time. (P15)
+* A buyer may measure 49.8 kg instead of 50 kg. The library can flag every difference, and the
+  application decides which ones matter. Otherwise people would see warnings all the time. (P15)
 
 ### G6. A count finds more than expected
 The mill finds 20 kg that nobody recorded.
 
-* If a quantity may simply increase, goods of unknown origin can enter a lot. This is how
-  counterfeits would be hidden. (P15)
-* **Proposal:** the quantity of a portion can never increase. Found goods become a new portion
-  without a known source, which the owner describes.
+* The library records the increase and flags it. It does not decide whether it was an honest
+  mistake. (P15)
+* Goods of unknown origin could enter a lot in this way, and hide counterfeits. An application can
+  therefore warn about it.
+* The mill can also create a new portion without a known source.
 
 ## H. Security
 
@@ -460,7 +507,8 @@ morning.
 * The thief may have sold or given away goods in the meantime. Those statements are now doubtful,
   and so are Jane's own statements from the same day.
 * A receipt is the only evidence that a document was signed before the theft. Older statements
-  *without* receipts become doubtful too. This helps to decide which documents need one. (P18)
+  *without* receipts become doubtful too. Receipts are optional, so the application should explain
+  this risk. (P18)
 
 ### H2. A copied label
 Someone prints 1,000 copies of a genuine label and puts them on counterfeits. Each copy leads to the
@@ -485,17 +533,19 @@ only first ideas.
 | P6 | The index finds only known keys | B1, B2 | Open | Search services, as part of discovery |
 | P7 | Anyone can publish false statements about an identifier that they have seen | C1 | Decided | Each item has its own history, and the library shows who created it |
 | P8 | Identifiers need context, and are written in different ways | C2, C3 | Decided | A type and a plain string, with the context in other fields. The search ignores small differences (decision 65) |
-| P9 | Statements that are made at the same time can contradict each other | C3, E1, E2, E4 | Decided | Quantities add up, transfers can exclude each other, and the library shows contradictions (decision 67) |
+| P9 | Statements that are made at the same time can contradict each other | C3, E1, E2, E4 | Decided | All are recorded in an order. The library flags discrepancies, and applications judge them (decision 67) |
 | P10 | What may a custodian do without the owner? | C3, C6, E2, E4, G2, G4 | Decided | Pack, unpack and report. Everything else needs permission (decision 61) |
 | P11 | Phones must exchange documents without a connection | C5 | Open | A direct connection, such as Bluetooth. This may belong in the applications |
-| P12 | Businesses that do not take part or do not share leave gaps | C7, F2, F3, F4 | Open | A statement for goods that leave supply-link, and a new portion that refers to the old one when they come back |
+| P12 | Businesses that do not take part or do not share leave gaps | C7, F2, F3, F4 | Decided | Assertions that goods left supply-link, or came from outside (decision 68) |
 | P13 | A mixture keeps old sources forever | D3 | Open | A statement by the owner that a source is used up |
-| P14 | The owner or custodian of a part is found through the whole | E1, E3 | Open | The library follows the links, up to a limit |
-| P15 | Quantities cannot be checked against reality | E2, G2, G5, G6 | Partly decided | The reason is accepted, and others judge it. Whether an increase is allowed is open |
+| P14 | The owner or custodian of a part is found through the whole | C8, E1, E3 | Open | The library follows the links, up to a limit |
+| P15 | Quantities cannot be checked against reality | E2, G2, G5, G6 | Decided | The library records and flags them, and applications judge them (decision 67) |
 | P16 | Shared places and stock levels are public | F1, G1 | Decided | Sharing is optional, and can be less exact |
 | P17 | A false recall can do harm | F4 | Open | Show who made it, and whether that is the producer |
-| P18 | A statement without a receipt is doubtful after a theft | H1 | Open | Receipts for statements that change the ownership, and perhaps the custody |
+| P18 | A statement without a receipt is doubtful after a theft | H1 | Decided | Receipts are optional for goods, and applications explain the risk (decision 68) |
 | P19 | Some searches start from a party, a lot, a place or a time | A5, F3, F4 | Partly decided | Secondary indexes, which may be slow. Places are often not recorded |
+| P20 | If a recipient does not respond, nobody can tell why | C8 | Open | Declining an offer, with a reason. A delivery assertion by the carrier, which does not change the custodian |
+| P21 | Someone uses goods that they do not own or hold, according to the records | C8 | Open | Record the statement and flag it, without changing the owner or custodian |
 
 Privacy laws may add more problems. They must be studied before the documents for goods are
 designed.
