@@ -3,7 +3,7 @@
 * **Date:** 2027-01-01
 * **Status:** Draft. It applies the planned design in
   [`storage-architecture.md`](storage-architecture.md) to real situations, to find out what is
-  missing. What is decided is in decisions 61 to 64 in
+  missing. What is decided is in decisions 61 to 66 in
   [`architecture-decisions.md`](architecture-decisions.md). The documents for goods do not exist
   yet.
 
@@ -11,7 +11,9 @@ Five use cases are described in full, because most of the others build on them. 
 Problems have numbers such as P1, and are listed [at the end](#problems-found).
 
 ## How Goods Are Identified
-Most businesses already have identifiers for their goods. These need context to be unique:
+Most businesses already have identifiers for their goods. Many need context to be unique. An
+identifier is stored as a type and a plain string, and the context is in other fields of the
+document (decision 65):
 
 | | Example | Found by | What can be tracked |
 |---|---|---|---|
@@ -69,6 +71,9 @@ Those in bold are described in full.
 * The ID is pending between steps 5 and 6. Labels that are printed in that time could show an ID
   that she then loses. The application should wait.
 * Jane has to pay the notary before she has an identity in supply-link. (P2)
+* The name of Jane's bakery may already be in documents of its suppliers. The application shows her
+  similar names, and she can claim them (decision 66). Others can claim the same name, so this
+  proves nothing. (P1)
 * Many people will leave the recovery key on the phone. One theft then takes everything. The
   application has to make the safe way easy.
 
@@ -136,8 +141,12 @@ and ownership move separately.
 A dealer sells 20 mixers of the same model. The type plate of each shows the manufacturer, the model
 and the serial number, which together identify it.
 
-* Everyone must write an identifier in the same way. A model can be written as `KM 100` or `KM-100`.
-  (P8)
+* People write identifiers in different ways. The search ignores the case of letters, spaces and
+  punctuation. (P8)
+* Two manufacturers can use the same serial number. The search finds both mixers, and the
+  manufacturer and model show which is the right one. (P8)
+* The dealer enters the name of the manufacturer, and the application suggests names that it has
+  seen in other documents.
 * The manufacturer may not use supply-link. The dealer then creates the items, and the library
   records that the dealer did it. It does not check where a serial number comes from.
 * Twenty mixers need twenty transfers, unless they are packed in one logistic unit (see E1).
@@ -172,11 +181,13 @@ quantities of a split add up.
 * Steps 2 to 6 create 7 documents and 8 index entries. With about 4.9 KB for each signed document,
   this is about 73 KB for a sack of flour, without any receipts. This is not a reason to change the
   design now, but it should be measured in real use.
-* The lot number is unique only together with the mill and the product. (P8)
+* Other mills can use the same lot number. The mill and the product must be in the document too.
+  (P8)
 
 ### C4. Goods without an identifier
 A farmer sells tomatoes without a lot number. The portion names no lot, and only the farmer and the
-day are known. Everything else works as in C3.
+day are known. A PLU code says what kind of tomatoes they are. Where there is no code either, a
+description and a category have to be enough. Everything else works as in C3.
 
 * A recall can only name the farmer and a range of days.
 
@@ -468,10 +479,10 @@ only first ideas.
 | P2 | A new business must pay before it has an identity | A1 | Open | Part of the economic model |
 | P3 | A business could not leave | A2 | Decided | A separation record (decision 62) |
 | P4 | Nobody can act for a business that disappeared | A3 | Decided | Not the concern of supply-link |
-| P5 | Products and services are not described | B1, B3 | Open | A record for each product by its maker, with common product codes. Services separately |
+| P5 | Products and services are not described | B1, B3 | Partly decided | A description, a category and any codes, such as a PLU code (decision 65). Common categories are needed for discovery. Services separately |
 | P6 | The index finds only known keys | B1, B2 | Open | Search services, as part of discovery |
 | P7 | Anyone can publish false statements about an identifier that they have seen | C1 | Decided | Each item has its own history, and the library shows who created it |
-| P8 | Identifiers need context, and can be written in different ways | C2, C3 | Partly decided | Identifiers contain the context. Common rules for writing them are needed |
+| P8 | Identifiers need context, and are written in different ways | C2, C3 | Decided | A type and a plain string, with the context in other fields. The search ignores small differences (decision 65) |
 | P9 | Statements that affect several histories can be valid only in part | C3, E1, E2, E4 | Open | One history for everything that changes the quantity, custody or ownership of an item. Rules for statements about several items are needed |
 | P10 | What may a custodian do without the owner? | C3, C6, E2, E4, G2, G4 | Decided | Pack, unpack and report. Everything else needs permission (decision 61) |
 | P11 | Phones must exchange documents without a connection | C5 | Open | A direct connection, such as Bluetooth. This may belong in the applications |
@@ -487,8 +498,7 @@ only first ideas.
 Privacy laws may add more problems. They must be studied before the documents for goods are
 designed.
 
-The most important open problems are P5 and P8, because goods must be identified before anything
-else, and P9, because it affects how goods are stored.
+The most important open problem is P9, because it affects how goods are stored.
 
 ## Not Covered
 Services are not covered. Payments, rentals and leases are out of scope for now, because supply-link

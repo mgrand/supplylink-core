@@ -1539,6 +1539,62 @@ Decision 20 uses suborganizations for notaries, and decision 42 for names such a
 * Nodes with the first release will reject other suborganizations, so they must be upgraded before
   these can be used. Notaries are not affected.
 
+## 65. Identifiers of goods are a type and a plain string
+
+* **Date:** 2027-01-01
+* **Status:** Accepted as a direction, but not implemented
+* **Adds to:** Decision 61
+
+### Decision
+* An identifier of goods is stored as a type, such as `serial`, and a string without any structure.
+  The string is kept exactly as it was written.
+* The manufacturer and the model are separate fields of the document that describes the goods. They
+  are plain text and optional.
+* The type, and possibly the context of the document, determine what an identifier refers to: a
+  single thing, a lot or a kind of product.
+* The library accepts every type, and does not check the string. Applications that read identifiers
+  can check them with patterns.
+* If goods have no code, a description and a category are enough.
+
+### Reason
+The structure of identifiers is hard to get right, and can change at any time without notice. We
+expect to make mistakes and to adapt. A structure would help to tell equal serial numbers of
+different manufacturers apart and to collect names of businesses, but separate fields do this too.
+
+### Consequences
+* A search ignores the case of letters, spaces and punctuation, and finds identifiers of all types.
+  The type, manufacturer and model narrow the results. A person may have to choose.
+* Servers build the index for this search themselves, so the rules for searching can change later
+  without changing any document.
+* Applications need a published list of common types that says what each one refers to. They cannot
+  know this for a type that is not in the list.
+* The patterns could be published as documents, so that they can change without a software update.
+
+## 66. Businesses can claim names that appear in documents
+
+* **Date:** 2027-01-01
+* **Status:** Accepted as a direction, but not implemented
+
+### Decision
+* The library collects the names of businesses that it sees in documents, such as those of
+  manufacturers. Applications use this list to help people enter data.
+* A business that registers can claim names in the list that are similar to its own. If its name is
+  not in the list, it is added.
+* A claim is not exclusive. Several businesses can claim the same name, and a business can claim
+  several names, such as its brands.
+* A claim proves nothing. Applications show it as unconfirmed. Reputation management may later say
+  more about it.
+
+### Reason
+Most businesses will not be registered at first, but their names are already needed to describe
+goods.
+
+### Consequences
+* A claim does not change the meaning of older documents. They still contain only the name as text.
+* Typing errors can spread through suggestions. Names that many different businesses use should be
+  suggested first.
+* Some names are those of people, such as sole traders. This is part of the study of privacy laws.
+
 ## Open Questions
 These have not been decided. Each will become a numbered entry when it is.
 

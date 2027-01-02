@@ -1,7 +1,7 @@
 # Storage Architecture
 
 * **Date:** 2026-12-27, last updated 2027-01-01
-* **Status:** Proposal. The direction is agreed (decisions 59 to 64 in
+* **Status:** Proposal. The direction is agreed (decisions 59 to 66 in
   [`architecture-decisions.md`](architecture-decisions.md)), but none of it is implemented, and
   the open issues at the end are not settled.
 
@@ -51,12 +51,12 @@ Nobody has to know the hash of a document in advance. The two maps are used in d
 
 For example, this happens when a phone scans the type plate of a mixer:
 
-1. The type plate contains an identifier: the manufacturer, the model and the serial number.
-2. The phone calculates the hash of the identifier, which gives the number of a partition.
+1. The type plate shows the manufacturer, the model and the serial number.
+2. The phone calculates the hash of the serial number, which gives the number of a partition.
 3. The phone has the lists of what each server holds (see "Public Index Servers"). It asks a server
    that holds this partition for items with this identifier.
-4. The answer contains the hash of each document that created an item with this identifier. There is
-   normally only one.
+4. The answer contains the hash of each document that created an item with this identifier. The
+   phone uses the manufacturer and the model to choose the right one.
 5. The phone uses this hash in the key `("item", hash, kind)`, and gets the hash of the newest entry
    from the index.
 6. The phone gets this entry from the document map. The entry contains the hashes of the document
@@ -191,18 +191,26 @@ false first entry for an existing history.
 
 ### Identifiers From Outside
 Most businesses already have identifiers for their goods and will not ask supply-link for one. An
-identifier from outside needs context to be unique, such as:
+identifier is stored as a type and a plain string, exactly as it was written (decision 65):
 
-| Goods | Identifier |
-|---|---|
-| An appliance | Manufacturer, model and serial number |
-| A lot | Producer, product and lot number |
-| A pallet load | The SSCC on its label |
-| Anything else | A random UUID, if a business wants supply-link to assign an identifier |
+| Goods | Type | String | Needed to tell it apart |
+|---|---|---|---|
+| An appliance | `serial` | Serial number | Manufacturer and model |
+| A lot | `lot` | Lot number | Producer and product |
+| A pallet load | `sscc` | The SSCC on its label | Nothing |
+| Tomatoes | `plu` | The PLU code, which only gives the kind of product | The other documents of the delivery |
+| Anything else | `uuid` | A random UUID, if a business wants supply-link to assign an identifier | Nothing |
 
-* The document that creates something lists its identifiers. A secondary index leads from an
-  identifier to these documents. This lookup is common and must be fast, so the place of its records
-  is decided by the hash of the identifier.
+* The names of types are examples. Any type is accepted.
+* The manufacturer, model, producer and product are separate fields, and are optional.
+* The type, and possibly the context of the document, determine whether an identifier refers to a
+  single thing, a lot or a kind of product.
+* A secondary index leads from an identifier to the documents that contain it. It ignores the case
+  of letters, spaces and punctuation, so `KM 100` and `km-100` are the same. It also ignores the
+  type, because applications may name types differently. The person or application chooses from the
+  results.
+* This lookup is common and must be fast, so the place of its records is decided by the hash of the
+  string without these differences.
 * The library cannot know where a serial number comes from, and does not enforce any rule about it.
   It records who made each document that mentions it.
 * Several people can create an item with the same identifier. The library then returns all of them,
@@ -504,6 +512,7 @@ every result.
 | Identifier | Finding the documents about an object | Yes |
 | Lot or other source | Recalls: where did it go? | No |
 | Party and time | Recalls: what was in the same place? Also the unfinished business of an organization | No |
+| Name of a business | Suggestions when people enter data, and claiming names | Yes |
 | Type of goods | Discovery | Not decided |
 
 Searches that are rare can ask the servers of every partition.
@@ -608,8 +617,8 @@ the design and the steps below.
 * How do nodes send notifications to each other, including to phones that are offline?
 * Two people who make different entries without receipts can compete, such as when anyone may make a
   statement about an object. A false timestamp would then help. Which rule should decide?
-* How are identifiers written, so that everyone finds the same ones? A model can be written as
-  `KM 100` or `KM-100`.
+* Which types of identifier are common, what does each refer to, and who publishes the list?
+* How are names of businesses collected and compared, and how do phones get the ones that they need?
 * How will creating an organization cost money, to limit what bad actors can do?
 * Which documents describe goods, which kinds of statement are there, and what is the rule for
   each?
