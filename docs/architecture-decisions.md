@@ -1665,17 +1665,25 @@ and only the business can judge whether the evidence is worth it.
 ### Decision
 * The party that is offered a transfer can **accept** or **decline** it. The party that made the
   offer can still abort it.
-* Accepting and declining can both include a comment, and supporting evidence such as a photograph.
+* Offering, accepting and declining can all include a comment, and supporting evidence such as a
+  photograph.
+* Photographs are stored in the distributed hash table. A document refers to a photograph by its
+  hash.
 * There is no separate statement that goods were delivered. The carrier offers the custody to the
   recipient when it delivers, which serves the same purpose.
 
 ### Reason
 Without a way to decline, a refusal looks the same as silence. An offer of custody already says that
-the carrier wants to hand over the goods, so a second statement would only repeat it.
+the carrier wants to hand over the goods, so a second statement would only repeat it. If the
+recipient does not respond, the offer is the only record of the delivery, so it must be able to
+include evidence.
 
 ### Consequences
 * Accepting, declining and aborting the same offer exclude each other. Only the first takes effect.
 * After an offer was declined, a transfer needs a new offer.
+* The hash shows that a photograph was not changed. It does not show when or where it was taken.
+* Photographs are public and permanent, like documents. Applications should warn people not to
+  photograph other people or private places. The study of privacy laws must include photographs.
 * While the recipient does not respond, the carrier is still recorded as the custodian, next to an
   open offer.
 
@@ -1693,6 +1701,7 @@ the carrier wants to hand over the goods, so a second statement would only repea
   chain history correctly.
 * The library records statements even if they do not fit the history, such as bread that was baked
   with flour whose transfer was never accepted. An audit finds them.
+* The parameters of an audit determine its scope, such as certain goods or a whole business.
 * An audit reports what it found and what it could not check. It gives no grade, and does not say
   who can be trusted.
 
@@ -1705,6 +1714,7 @@ only useful for this if people can check it easily.
 * An audit may have to add up quantities. It does this only when someone asks, and the result is not
   stored or treated as the true quantity.
 * All applications find the same discrepancies, but can judge them differently.
+* Reputation management will probably use some of the audit features later.
 
 ## Open Questions
 These have not been decided. Each will become a numbered entry when it is.
@@ -1778,7 +1788,8 @@ These tasks have no planned date, except where a place in the order is given.
   the problems that they show. This comes before implementing decisions 59 and 60.
 * Find out how privacy laws such as the GDPR affect the design, before the documents for goods are
   designed. Documents are public, copied to many servers, and never deleted. This may conflict with
-  a right to have personal data erased, and the name of a sole trader can be personal data.
+  a right to have personal data erased, and the name of a sole trader and a photograph can be
+  personal data.
 * Then replace the single history chain with the design in
   [`storage-architecture.md`](storage-architecture.md) (decision 59), in the order of work given
   there. Update "How the History Chain Works" in `README.md` too.

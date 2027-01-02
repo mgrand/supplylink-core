@@ -7,7 +7,7 @@
   [`architecture-decisions.md`](architecture-decisions.md). The documents for goods do not exist
   yet.
 
-Six use cases are described in full, and the rest are short.
+Eight use cases are described in full, and the rest are short.
 Problems have numbers such as P1, and are listed [at the end](#problems-found).
 
 ## How Goods Are Identified
@@ -39,7 +39,7 @@ answer is that a sack came from one of the batches of a certain day or of severa
 | **C. Selling and delivering** | C1, C2, **C3**, C4, C5, C6, C7, **C8** |
 | **D. Splitting** | D1, D2, D3 |
 | **E. Combining** | **E1**, **E2**, **E3**, E4 |
-| **F. Track and trace** | F1, F2, F3, F4, F5, F6, F7 |
+| **F. Track and trace** | F1, F2, **F3**, **F4**, F5, F6, F7 |
 | **G. Inventory** | G1, G2, G3, G4, G5, G6 |
 | **H. Security** | H1, H2 |
 
@@ -406,33 +406,89 @@ the mill.
 * The answer ends wherever someone does not take part. (P12)
 
 ### F3. Recall, part one: what is the common source?
-People who bought spinach at several shops become ill. An investigator wants to find the place and
-time where all of it was together.
+**People:** an investigator. Three people became ill after eating spinach from three shops.
 
-* The search goes backward from each purchase, and compares what it finds: the same farm, lot,
-  truck, warehouse or machine.
-* The common source does not have to be a lot. Spinach from two farms can become contaminated in the
-  same warehouse. This needs the custodian, the time and the place of every step. Statements about
-  the place are optional. (P19)
+| Step | What happens | Documents |
+|---|---|---|
+| 1 | The investigator enters what is known of each case: the lot number on a bag, or the shop and the day | |
+| 2 | The library finds the portions that fit. If only the shop and the day are known, there can be several | |
+| 3 | It follows each portion back through its owners, custodians, splits, production and logistic units | |
+| 4 | It compares the results, and lists what they have in common, and for how many of the cases | |
+| 5 | The investigator judges the list, adds more cases, or visits the places | |
+
+For example:
+
+| In common | Cases |
+|---|---|
+| Lot 88 of a farm | 1 of 3 |
+| The custody of the warehouse `hall7@coldstore`, between Monday and Wednesday | 3 of 3 |
+| The custody of a carrier, on different days | 3 of 3 |
+
+The warehouse is the best place to look first, although the spinach came from different farms. The
+library only counts. It does not say what the cause is.
+
+**What works:** the history already contains every step, so nobody has to ask each company for its
+records.
+
+**Problems:**
+* The custodian of a large warehouse company does not show *which* warehouse it was. Statements
+  about the place are optional. A company can use one identity for each site, such as
+  `hall7@coldstore`, which needs nothing new. (P19)
+* A large distributor appears in nearly every history. It helps to compare with spinach that made
+  nobody ill. The investigator can do this with the same search.
 * The people who became ill probably do not use supply-link. The search starts from their sales
   slips or from the shops. (P12)
-* If a portion has several possible sources, the result is a list of suspects and not proof. More
-  cases make the list shorter.
+* A mixture has several possible sources, so the result is a list of suspects and not proof. More
+  cases make the list shorter. (P13)
+* The search itself should stay private. Servers see what someone asks for, and a rumor could harm
+  an innocent company. (P17)
 
 ### F4. Recall, part two: where did it go?
-The suspect goods are known, such as lot 4711, or everything that was in a warehouse on Tuesday. All
-places that received any of it must be found.
+**People:** the mill, which finds out that lot 4711 is contaminated. Jane, who baked bread with it.
+A shop, which bought the bread.
 
-* The newest entry of a portion leads to its splits and production statements, which name the new
-  portions. The search can therefore go forward, one portion at a time.
-* It starts with a search by lot, or by custodian and time. These need secondary indexes. Recalls
-  are not common, so the search may be slow. (P19)
-* It works only if everyone records splits and production. One person who does not ends the search.
-  (P12)
-* The owners must then be told. They may not look at supply-link for days. Nodes that own an
-  affected portion could look for statements about its lot regularly. Notifications are an open
-  issue already.
-* A false recall could ruin a competitor. Applications must show clearly who made it. (P17)
+| Step | What happens | Documents |
+|---|---|---|
+| 1 | The mill publishes a recall of lot 4711, with the reason and what to do | Recall |
+| 2 | The library finds the portions that name this lot, and follows them forward through splits, production and packing | |
+| 3 | It lists the affected goods with their present owner and custodian. Each is *certain*, or *possible* if it has several sources | |
+| 4 | The owners and custodians learn of the recall | |
+| 5 | Jane destroys 20 kg of flour, and says that this is because of the recall | Quantity statement that refers to the recall |
+| 6 | The shop removes the bread, and does the same | The same |
+| 7 | The mill sees who has responded, and telephones the others | |
+
+**What works:** the newest entry of a portion leads to its splits and production statements, which
+name the new portions. The search can therefore go forward, one portion at a time.
+
+**Problems:**
+* The bread has Jane's own lot number `0101`. The shop sees nothing that mentions lot 4711. Either
+  the shop's node regularly follows its goods back and looks for recalls, or someone tells the shop.
+  (P23)
+* A recall must reach phones that are not used for days. (P23)
+* The search for a lot, or for a custodian and a time, needs secondary indexes. Recalls are not
+  common, so it may be slow. (P19)
+* The search stops where someone did not record a split or production, or where goods left
+  supply-link. The result must show these places, because people have to continue there. (P12)
+* A silo that is never empty makes everything from it *possible* forever. (P13)
+* Anyone could publish a false recall to ruin a competitor. The library can show how the signer is
+  related to the goods: the producer, an earlier or present owner or custodian, or nobody who ever
+  had them. Applications can then decide what to show. (P17)
+* A public authority may order a recall without ever having had the goods. Nothing shows that an
+  identity belongs to an authority. (P17)
+* If the mill was wrong, it withdraws the recall. Both stay visible.
+
+### One Operation for Many Use Cases
+F2, F3, F4, F6 and F7 all follow the links between goods. They could share one operation, a *trace*:
+
+| Use case | Direction | What is done with the result |
+|---|---|---|
+| F2 Where did this come from? | Backward | It is shown |
+| F3 Common source | Backward, for several goods | The results are compared |
+| F4 Where did it go? | Forward | The present owners and custodians are listed |
+| F6 and F7 Audits | Backward | It is checked for discrepancies and gaps |
+
+Its parameters would be the goods to start from, the direction, and limits such as a period or a
+number of steps. It would always report where it stopped, and why. This is a proposal.
 
 ### F5. Is this item genuine?
 A customer scans the label on an expensive mixer before buying it. The index shows who made it, who
@@ -567,16 +623,17 @@ only first ideas.
 | P10 | What may a custodian do without the owner? | C3, C6, E2, E4, G2, G4 | Decided | Pack, unpack and report. Everything else needs permission (decision 61) |
 | P11 | Phones must exchange documents without a connection | C5 | Open | A direct connection, such as Bluetooth. This may belong in the applications |
 | P12 | Businesses that do not take part or do not share leave gaps | C7, F2, F3, F4 | Decided | Assertions that goods left supply-link, or came from outside (decision 68) |
-| P13 | A mixture keeps old sources forever | D3 | Open | A statement by the owner that a source is used up |
+| P13 | A mixture keeps old sources forever | D3, F3, F4 | Open | An assertion by the owner that a source is used up, such as when a silo was emptied |
 | P14 | The owner or custodian of a part is found through the whole | C8, E1, E3 | Open | The library follows the links, up to a limit |
 | P15 | Quantities cannot be checked against reality | E2, G2, G5, G6 | Decided | The library records them and keeps no total. An audit finds discrepancies (decisions 67 and 70) |
 | P16 | Shared places and stock levels are public | F1, G1 | Decided | Sharing is optional, and can be less exact |
-| P17 | A false recall can do harm | F4 | Open | Show who made it, and whether that is the producer |
+| P17 | A false recall or a rumor can do harm | F3, F4 | Open | Show how the signer is related to the goods. Applications decide what to show |
 | P18 | A statement without a receipt is doubtful after a theft | H1 | Decided | Receipts are optional for goods, and applications explain the risk (decision 68) |
 | P19 | Some searches start from a party, a lot, a place or a time | A5, F3, F4, F6, F7 | Partly decided | Secondary indexes, which may be slow. Places are often not recorded |
 | P20 | If a recipient does not respond, nobody can tell why | C8 | Decided | A recipient can decline, with a comment and evidence. Without an answer, the offer stays open (decision 69) |
 | P21 | Someone uses goods that they do not own or hold, according to the records | C8 | Decided | The statement is recorded, and an audit finds it (decision 70) |
-| P22 | An audit can be large, and some documents may be missing | F6 | Open | The application sets a limit. The report says what was not checked |
+| P22 | An audit can be large, and some documents may be missing | F6 | Partly decided | The parameters set the scope (decision 70). The report says what was not checked |
+| P23 | Owners may not learn of a recall, because their goods have another lot number | F4 | Open | Nodes regularly follow their own goods back and look for recalls |
 
 Privacy laws may add more problems. They must be studied before the documents for goods are
 designed.

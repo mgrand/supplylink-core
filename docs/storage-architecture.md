@@ -69,6 +69,8 @@ is in another document or was given directly, such as on a label.
 * The key of a document is its hash, so a document cannot be changed or replaced. Adding the
   same document twice has no effect.
 * Index entries are documents too, and are stored in this map.
+* Photographs are stored in it too. They are not signed themselves, but the signed document that
+  refers to one contains its hash. A node gets a photograph only when someone wants to see it.
 * **Not every document is in the map.** Some may be left out on purpose, and a distributed map
   may fail to find one that exists. A node must report such a document as *not available*, and
   must not treat it as invalid.
@@ -297,6 +299,8 @@ These are examples of what an audit can find:
 | The evidence is weak | A statement has no receipt, and its key was later stolen |
 | Something could not be checked | A document could not be found |
 
+* The parameters of an audit determine its scope, such as certain goods, a whole business, a period,
+  or how many steps to follow.
 * Each finding names the documents that show it, and who signed them.
 * An audit gives no grade. Applications and people decide what a finding means.
 * Quantities are added up only for the audit, and only if they have the same unit. The result is not
@@ -338,11 +342,13 @@ its owner and custodian.
 
 A transfer of custody or ownership starts with an offer, which ends in one of three ways:
 
-| | Who does it | Can include |
-|---|---|---|
-| **Accept** | The party that is offered the transfer | A comment, and evidence such as a photograph |
-| **Decline** | The party that is offered the transfer | The same |
-| **Abort** | The party that made the offer | |
+| | Who does it |
+|---|---|
+| **Accept** | The party that is offered the transfer |
+| **Decline** | The party that is offered the transfer |
+| **Abort** | The party that made the offer |
+
+Offers, acceptances and declines can include a comment, and evidence such as a photograph.
 
 Only accepting changes the owner or custodian. After the other two, a transfer needs a new offer.
 For example, a seller sends an object to a buyer with a carrier:
@@ -721,9 +727,9 @@ design and the steps below.
 * Which documents describe goods, which kinds of statement are there, and what is the rule for
   each?
 * Which kinds of document need a receipt? Those about goods do not (decision 68).
-* Where is evidence such as a photograph stored, and how large may it be? Documents are public and
-  kept forever, but a photograph can show people or private places.
-* How far back does an audit go, and what does it cost on a phone?
+* How large may a photograph be, and which formats are allowed? Who pays for storing it?
+* What does an audit with a large scope cost on a phone?
+* How do the owners of goods learn of a recall (F4 in [`use-cases.md`](use-cases.md))?
 * Are there cases where custody and ownership must be accepted together?
 * What happens when goods are lost or stolen, or a custodian disappears? Nobody is then there to
   offer a transfer.
