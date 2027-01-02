@@ -3,7 +3,7 @@
 * **Date:** 2027-01-01
 * **Status:** Draft. It applies the planned design in
   [`storage-architecture.md`](storage-architecture.md) to real situations, to find out what is
-  missing. What is decided is in decisions 61 to 66 in
+  missing. What is decided is in decisions 61 to 67 in
   [`architecture-decisions.md`](architecture-decisions.md). The documents for goods do not exist
   yet.
 
@@ -174,8 +174,9 @@ quantities of a split add up.
   again after every sale. It is better if M continues and only its quantity changes.
 * The mill may not know exactly which batch the sacks came from. Portion J then lists all the
   possible ones.
-* The order of a split and a transfer matters. Otherwise the mill could offer all of M, and sell a
-  part of it at the same time. Both must be in the same history. (P9)
+* If the mill offers all of M and sells a part of it at the same time, both statements are kept, and
+  the library shows the contradiction. (P9)
+* The split is a fact, but the 1,000 kg are an assertion of the mill.
 * A carrier that wants to split a portion, for example to use two vehicles, needs the owner's
   permission. The owner can give it in advance. (P10)
 * Steps 2 to 6 create 7 documents and 8 index entries. With about 4.9 KB for each signed document,
@@ -281,7 +282,7 @@ its own.
 * Only the outermost logistic unit can change its custody. A box must be unpacked first. This
   connects the histories of the box and the pallet. (P9)
 * Ownership can change at every level and at any time. If a box and the whole pallet load are sold
-  at the same moment, both sales affect the box. (P9)
+  at the same moment, only the sale with the earlier receipt covers the box. (P9)
 * One offer can cover the whole pallet load, but only what the seller owns in it at that moment.
 * The warehouse accepts a pallet without looking into it. If a box is missing, it notices only in
   step 3.
@@ -301,8 +302,9 @@ its own.
 bread to the flour, and from the flour to the bread.
 
 **Problems:**
-* One statement changes several histories: flour, yeast and bread. If another entry wins for the
-  flour, such as a sale from Jane's second phone, only a part of the statement is valid. (P9)
+* One statement changes several histories: flour, yeast and bread. If Jane's second phone sells some
+  of the flour at the same time, both count. If there was not enough for both, the library shows a
+  quantity below zero. (P9)
 * Nobody can check that 30 kg of flour make 60 loaves. Jane could hide a loss, or add flour from
   another source. (P15)
 * The water, and perhaps the yeast, has no portion. The statement must be able to name something
@@ -483,7 +485,7 @@ only first ideas.
 | P6 | The index finds only known keys | B1, B2 | Open | Search services, as part of discovery |
 | P7 | Anyone can publish false statements about an identifier that they have seen | C1 | Decided | Each item has its own history, and the library shows who created it |
 | P8 | Identifiers need context, and are written in different ways | C2, C3 | Decided | A type and a plain string, with the context in other fields. The search ignores small differences (decision 65) |
-| P9 | Statements that affect several histories can be valid only in part | C3, E1, E2, E4 | Open | One history for everything that changes the quantity, custody or ownership of an item. Rules for statements about several items are needed |
+| P9 | Statements that are made at the same time can contradict each other | C3, E1, E2, E4 | Decided | Quantities add up, transfers can exclude each other, and the library shows contradictions (decision 67) |
 | P10 | What may a custodian do without the owner? | C3, C6, E2, E4, G2, G4 | Decided | Pack, unpack and report. Everything else needs permission (decision 61) |
 | P11 | Phones must exchange documents without a connection | C5 | Open | A direct connection, such as Bluetooth. This may belong in the applications |
 | P12 | Businesses that do not take part or do not share leave gaps | C7, F2, F3, F4 | Open | A statement for goods that leave supply-link, and a new portion that refers to the old one when they come back |
@@ -497,8 +499,6 @@ only first ideas.
 
 Privacy laws may add more problems. They must be studied before the documents for goods are
 designed.
-
-The most important open problem is P9, because it affects how goods are stored.
 
 ## Not Covered
 Services are not covered. Payments, rentals and leases are out of scope for now, because supply-link

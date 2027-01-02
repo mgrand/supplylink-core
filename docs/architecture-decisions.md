@@ -1595,6 +1595,36 @@ goods.
   suggested first.
 * Some names are those of people, such as sole traders. This is part of the study of privacy laws.
 
+## 67. Facts, assertions, and statements made at the same time
+
+* **Date:** 2027-01-01
+* **Status:** Accepted as a direction, but not implemented
+
+### Decision
+* A **fact** is something that supply-link knows to be true, because it happened within supply-link.
+  Examples are a split, and a transfer that the other party has accepted.
+* An **assertion** is something that a business records and supply-link cannot verify. Examples are
+  the first quantity of a portion, goods that were used up, and a loss.
+* Changes of a quantity add up, even if they were made at the same time. None of them is lost.
+* Only one of several transfers that exclude each other can take effect: the one with the earliest
+  receipt.
+* The library shows contradictions, such as a quantity below zero, and who signed each statement. It
+  does not decide who is wrong.
+* Nothing is erased. A business can correct only its own assertions, with a new document that refers
+  to the old one. Others can add assertions that disagree.
+
+### Reason
+If two people record something at the same time, both things may really have happened. Ignoring one
+of them would make the records wrong. Supply-link cannot check the real world, so people must judge
+contradictions between assertions.
+
+### Consequences
+* That a business made an assertion is itself a fact, and a receipt shows by when. Whether it is
+  true is not.
+* A fact cannot be corrected, because it happened. It can be followed by another, such as a transfer
+  back.
+* The history of goods can branch and come together again. Other histories cannot.
+
 ## Open Questions
 These have not been decided. Each will become a numbered entry when it is.
 

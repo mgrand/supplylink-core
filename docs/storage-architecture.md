@@ -1,7 +1,7 @@
 # Storage Architecture
 
 * **Date:** 2026-12-27, last updated 2027-01-01
-* **Status:** Proposal. The direction is agreed (decisions 59 to 66 in
+* **Status:** Proposal. The direction is agreed (decisions 59 to 67 in
   [`architecture-decisions.md`](architecture-decisions.md)), but none of it is implemented, and
   the open issues at the end are not settled.
 
@@ -84,6 +84,9 @@ An index entry is a signed document with these fields:
 | `sequence` | 1 for the first entry for a key, and one more than that of the previous entry for the others |
 | `document` | The hash of the document that the key leads to |
 | `previous` | The hash of the entry that this one replaces. Only the first entry for a key has none |
+
+An entry in a history of goods can follow several previous entries (see "Facts and Assertions"). Its
+`sequence` is then one more than the highest of theirs.
 
 The previous entries stay in the document map, so there is a record of every change to the
 index.
@@ -221,6 +224,35 @@ Trust in statements about goods comes from physical possession. Whoever receives
 compare it with its documents in supply-link (decision 30). Reputation management will later build
 on what people find.
 
+### Facts and Assertions
+Documents about goods contain two kinds of statement (decision 67):
+
+| | Fact | Assertion |
+|---|---|---|
+| **Meaning** | It happened within supply-link, so supply-link knows that it is true | A business recorded it, and supply-link cannot verify it |
+| **Examples** | A split, or a transfer that was accepted | The first quantity of a portion, goods that were used up, packing, or a loss |
+| **If it is wrong** | It cannot be corrected, only followed by another, such as a transfer back | Its author can correct it. Others can disagree |
+
+A fact can depend on an assertion. A split of 1,000 kg into 950 kg and 50 kg is a fact, but nobody
+except the mill knows whether there were 1,000 kg.
+
+Two statements can be made at the same time, such as on two phones of one business. What happens
+then does not depend on whether they are facts or assertions:
+
+* **Changes of a quantity add up.** If Jane has 50 kg of flour, uses 30 kg and sells 10 kg at the
+  same time, 10 kg are left. If she uses 30 kg and sells 30 kg, the result is less than zero.
+* **Transfers can exclude each other.** Only one takes effect, such as when the same portion is sold
+  to two buyers.
+* **Contradictions are shown.** Examples are a quantity below zero, a box that is on two pallets,
+  and goods that were used after they had been sold. The library shows who signed what, and does not
+  decide who is wrong.
+
+The history of goods can therefore branch. The next entry refers to all the newest entries that its
+author knows, which brings the branches together again.
+
+Selling part of a portion is a split and then a transfer. The new portion exists as soon as it is
+split, and belongs to the seller until the buyer accepts the transfer.
+
 ### Logistic Units
 *Logistic unit* is a term of GS1: any composition of items for transport or storage that must be
 managed through the supply chain. Logistic units can be nested, for example:
@@ -268,8 +300,9 @@ with a carrier:
 Accepting custody and ownership separately is the norm. A buyer can then accept custody, inspect
 the goods, and accept ownership afterward.
 
-Custody, ownership and open offers share one key in the index. An acceptance and an abort of the
-same offer then replace the same entry, so only one of them can take effect.
+Custody, ownership, open offers and changes of the quantity share one key in the index, because
+their order matters. An acceptance and an abort of the same offer exclude each other, so only one of
+them can take effect.
 
 ### Evidence of Possession
 An offer can require evidence that the other party has the goods:
@@ -291,7 +324,8 @@ Servers do not all receive entries at the same moment. Two entries can therefore
 entry before either is known everywhere. Two notaries can also create the first entry for the same
 organization name.
 
-All of the competing entries are kept. Each node chooses the winner itself:
+All of the competing entries are kept. Changes of a quantity do not compete, because they add up.
+For all others, each node chooses the winner itself:
 
 | Competing entries | Winner |
 |---|---|
@@ -299,6 +333,9 @@ All of the competing entries are kept. Each node chooses the winner itself:
 | Others with receipts, such as names and transfers | The one with the earliest receipt |
 | Entries by the same identity without receipts, such as schemas | The one with the latest timestamp |
 | Still equal | The one with the lowest hash |
+
+For goods, entries compete only if they exclude each other, such as two transfers of the same
+portion.
 
 The choice depends only on the signed contents, and never on the order in which entries arrived.
 Nodes that have the same entries always choose the same winner, and it can change only when an
@@ -430,7 +467,7 @@ connection. This would be useful, but it is not part of the essential design.
 ## Nodes That Create Entries
 These rules apply to every node that signs entries, and not only to notaries:
 
-1. It adds an entry only if the previous one is still the newest that it knows, in one step that
+1. It adds an entry only if the previous ones are still the newest that it knows, in one step that
    cannot be interrupted.
 2. It saves an entry safely before giving it to anyone.
 3. After restoring a backup, it first gets its own newest entries from several servers. Otherwise
